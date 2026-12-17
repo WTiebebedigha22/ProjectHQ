@@ -2,15 +2,19 @@
 
 ProjectHQ is a multi-institution academic project support workspace. It helps university students organise legitimate seminar and final-year project support, communicate with a support team, and track progress.
 
+## Live application
+
+https://projecthq-github.vercel.app
+
 ## Product scope
 
-- Guest requests: students can submit a request without creating an account by providing their name and contact details.
-- Student accounts: sign up or sign in to track requests, milestones, feedback, files and activity.
-- Request builder: institution, faculty, department, project type, topic, requested chapters, deadline, instructions and optional support services.
-- Transparent estimates before submission.
-- Admin workspace for reviewing requests, assigning staff, updating progress and communicating with students.
-- Private document storage and role-based access controls.
-- WhatsApp contact workflow for the ProjectHQ support team.
+- Guest requests without account creation, using name and WhatsApp contact details.
+- Student email/password sign-up and sign-in.
+- Institution, department, project type, topic, requested chapters, deadline and instructions.
+- Transparent quote estimates before submission.
+- Student request list and basic admin request/status workspace.
+- WhatsApp follow-up workflow for both ProjectHQ support contacts.
+- Supabase Row Level Security and private document storage foundation.
 
 ## Academic integrity
 
@@ -27,29 +31,39 @@ ProjectHQ provides research guidance, tutoring, chapter coaching, editing, forma
 
 ## Technology
 
-- Next.js and TypeScript
-- Supabase Auth, Postgres, Row Level Security, Storage and Realtime
-- Vercel deployments
+- Next.js 15, React 19 and TypeScript
+- Supabase Auth, Postgres, Row Level Security and Storage
+- Vercel production hosting
 
 ## Local development
 
-1. Install Node.js 20 or later.
+1. Install Node.js 22 or later.
 2. Install dependencies with `npm install`.
-3. Create `.env.local` using `.env.example`.
-4. Start the development server with `npm run dev`.
+3. Copy `.env.example` to `.env.local`.
+4. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+5. Run `npm run dev` and open http://localhost:3000.
 
-Never commit Supabase service-role keys, database passwords, or other secrets. Only public client configuration belongs in `NEXT_PUBLIC_*` variables.
+Never commit Supabase service-role keys, database passwords or other secrets. Only public client configuration belongs in `NEXT_PUBLIC_*` variables.
 
-## Deployment
+## Database
 
-The GitHub repository is connected to the Vercel project **projecthq-github**. Pushes to `main` will trigger deployments once the application source is committed.
+The production Supabase project currently tracks these migrations:
 
-The existing production deployment is maintained separately until the complete source is restored and verified.
+- `projecthq_initial_schema`
+- `guest_project_requests`
+- `guest_request_department_details`
+- `public_institution_catalog`
 
-## Initial rollout
+Keep migration SQL under `supabase/migrations` and apply migrations in order when provisioning a fresh environment.
 
-The first pilot institution is Wellspring University. The platform is designed to expand to additional institutions.
+Guest submissions use the restricted `submit_guest_project_request` database function. The browser cannot read guest requests directly from the requests table.
 
-## Contact
+## Current MVP and next modules
+
+The deployed MVP supports guest submissions, authentication, quote calculation, a student request list and basic admin status updates. Detailed milestone workspaces, secure file upload/download, comments, activity history, notifications, staff assignment and financial reporting remain follow-on modules.
+
+## Initial rollout and contact
+
+The pilot institution is Wellspring University, with the data model designed to expand to other institutions.
 
 WhatsApp: 09063999255 · 08080957174
