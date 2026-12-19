@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://projecthq.vercel.app"),
   title: {
     default: "ProjectHQ | Academic Project Support & Progress Tracking",
     template: "%s | ProjectHQ",
@@ -31,7 +30,7 @@ export const metadata: Metadata = {
       "Organise academic project requests, access research and implementation support, and track progress with ProjectHQ.",
   },
   twitter: {
-    card: "summary_large_image",
+    card: "summary",
     title: "ProjectHQ | Academic Project Support & Progress Tracking",
     description:
       "Academic project requests, research support and progress tracking for university students.",
