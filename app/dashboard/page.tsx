@@ -42,7 +42,9 @@ export default function DashboardPage() {
   const [milestones,setMilestones] = useState<Milestone[]>([]);
   const [comments,setComments] = useState<Comment[]>([]);
   const [documents,setDocuments] = useState<DocumentRow[]>([]);
-  const [notices,setNotices] = useState<Notice[]>([]);\n  const [staff,setStaff] = useState<{id:string;full_name:string;role:string}[]>([]);\n  const [internalNote,setInternalNote] = useState(false);
+  const [notices,setNotices] = useState<Notice[]>([]);
+  const [staff,setStaff] = useState<{id:string;full_name:string;role:string}[]>([]);
+  const [internalNote,setInternalNote] = useState(false);
   const [comment,setComment] = useState("");
   const [filter,setFilter] = useState("all");
   const [loading,setLoading] = useState(true);
@@ -126,8 +128,8 @@ export default function DashboardPage() {
   async function changeMilestone(milestone:Milestone,status:string) {
     setBusy(true); setError(""); setMessage("");
     try {
-      const {error} = await db().from("project_milestones").update({
-        status, completed_at: status === "completed" || status === "approved" ? new Date().toISOString() : null
+      const {error} = await db().from("request_milestones").update({
+        status
       }).eq("id",milestone.id);
       if(error) throw error;
       if(selected) await loadDetail(selected);
@@ -140,9 +142,10 @@ export default function DashboardPage() {
     if(!selected || !comment.trim()) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const {error} = await db().from("project_comments").insert({request_id:selected.id,author_id:user?.id,body:comment.trim()});
+      const {error} = await db().from("request_comments").insert({request_id:selected.id,author_id:user?.id,body:comment.trim()});
       if(error) throw error;
       setComment("");
+      setInternalNote(false);
       await loadDetail(selected);
       setMessage("Feedback posted.");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not post feedback."); }
@@ -162,8 +165,8 @@ export default function DashboardPage() {
       const c = db();
       const {error:uploadError} = await c.storage.from("projecthq-files").upload(path,file,{upsert:false,contentType:file.type});
       if(uploadError) throw uploadError;
-      const {error:rowError} = await c.from("project_documents").insert({
-        request_id:selected.id,uploaded_by:user.id,file_name:file.name,storage_path:path,content_type:file.type,size_bytes:file.size
+      const {error:rowError} = await c.from("request_files").insert({
+        request_id:selected.id,uploaded_by:user.id,file_name:file.name,storage_path:path,content_type:file.type,file_size:file.size,is_student_visible:true
       });
       if(rowError) { await c.storage.from("projecthq-files").remove([path]); throw rowError; }
       await loadDetail(selected);
