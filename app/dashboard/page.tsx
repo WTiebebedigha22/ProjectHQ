@@ -10,7 +10,7 @@ type Project = {
   guest_name: string | null; guest_phone: string | null; student_id: string | null; assigned_to: string | null;
 };
 type Milestone = { id: string; title: string; description: string | null; sort_order: number; status: string; due_date: string | null };
-type Comment = { id: string; author_id: string; body: string; created_at: string };
+type Comment = { id: string; author_id: string; body: string; is_internal: boolean; created_at: string };
 type DocumentRow = { id: string; file_name: string; storage_path: string; file_size: number | null; is_student_visible: boolean; created_at: string };
 type Notice = { id: string; title: string; body: string; read_at: string | null; created_at: string };
 
@@ -165,7 +165,7 @@ export default function DashboardPage() {
       const {error:rowError} = await c.from("project_documents").insert({
         request_id:selected.id,uploaded_by:user.id,file_name:file.name,storage_path:path,content_type:file.type,size_bytes:file.size
       });
-      if(rowError) { await c.storage.from("project-documents").remove([path]); throw rowError; }
+      if(rowError) { await c.storage.from("projecthq-files").remove([path]); throw rowError; }
       await loadDetail(selected);
       setMessage("Document uploaded securely.");
     } catch(e) { setError(e instanceof Error ? e.message : "Document upload failed."); }
@@ -181,7 +181,7 @@ export default function DashboardPage() {
 
   async function markRead(notice:Notice) {
     if(notice.read_at) return;
-    const {error} = await db().from("user_notifications").update({read_at:new Date().toISOString()}).eq("id",notice.id);
+    const {error} = await db().from("notifications").update({read_at:new Date().toISOString()}).eq("id",notice.id);
     if(error) {setError(error.message);return;}
     setNotices(old=>old.map(n=>n.id===notice.id?{...n,read_at:new Date().toISOString()}:n));
   }
