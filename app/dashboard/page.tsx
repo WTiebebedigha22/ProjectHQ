@@ -160,7 +160,7 @@ export default function DashboardPage() {
     if(!selected || !comment.trim()) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const {error} = await db().from("request_comments").insert({request_id:selected.id,author_id:user?.id,body:comment.trim()});
+      const {error} = await db().from("request_comments").insert({request_id:selected.id,author_id:user?.id,body:comment.trim(),is_internal:admin && internalNote});
       if(error) throw error;
       setComment("");
       setInternalNote(false);
