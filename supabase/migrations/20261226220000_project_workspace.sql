@@ -249,20 +249,21 @@ declare
   v_total integer;
   v_done integer;
 begin
-  v_request_id := coalesce(new.request_id, old.request_id);
+  if tg_op = 'DELETE' then v_request_id := old.request_id; else v_request_id := new.request_id; end if;
   select count(*), count(*) filter (where status in ('approved','completed'))
     into v_total, v_done
     from public.project_milestones where request_id = v_request_id;
   update public.project_requests
     set progress = case when v_total = 0 then 0 else round((v_done::numeric / v_total) * 100)::integer end
     where id = v_request_id and status <> 'completed';
-  return coalesce(new, old);
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
 end;
 $$;
 revoke all on function public.sync_project_progress() from public, anon, authenticated;
 drop trigger if exists project_milestones_sync_progress on public.project_milestones;
 create trigger project_milestones_sync_progress
-after insert or update of status or delete on public.project_milestones
+after insert or update or delete on public.project_milestones
 for each row execute function public.sync_project_progress();
 
 -- Notify the registered student when the team changes the project status.
