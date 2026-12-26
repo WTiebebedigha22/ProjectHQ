@@ -94,6 +94,11 @@ export default function DashboardPage() {
         if (notificationError) throw notificationError;
         if (!active) return;
         setRole(profile?.role || "student");
+        if (profile?.role === "admin" || profile?.role === "staff") {
+          const {data:team,error:teamError} = await c.from("profiles").select("id,full_name,role").in("role",["admin","staff"]).order("full_name");
+          if (teamError) throw teamError;
+          setStaff((team || []) as {id:string;full_name:string;role:string}[]);
+        }
         setNotices((notificationData || []) as Notice[]);
         await loadProjects();
       } catch (e) { if(active) setError(e instanceof Error ? e.message : "Unable to load your workspace."); }
@@ -122,6 +127,19 @@ export default function DashboardPage() {
       setSelected({...project,status,progress:status === "completed" ? 100 : status === "submitted" ? 0 : project.progress});
       setMessage("Project status updated.");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not update status."); }
+    finally { setBusy(false); }
+  }
+
+  async function assignProject(project:Project,assignedTo:string) {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const {error} = await db().from("project_requests").update({assigned_to:assignedTo || null}).eq("id",project.id);
+      if(error) throw error;
+      const updated = {...project,assigned_to:assignedTo || null};
+      setSelected(updated);
+      await loadProjects();
+      setMessage("Project assignment updated.");
+    } catch(e) { setError(e instanceof Error ? e.message : "Could not assign project."); }
     finally { setBusy(false); }
   }
 
@@ -225,7 +243,10 @@ export default function DashboardPage() {
             <div className="detail-meta"><span>{selected.request_type}</span><span>Submitted {date(selected.created_at)}</span>{selected.deadline&&<span>Due {date(selected.deadline)}</span>}</div>
             <div className="progress"><span style={{width:Math.max(0,Math.min(100,selected.progress||0))+"%"}}/></div>
             <div className="project-list-bottom"><small>{selected.progress||0}% complete</small><b>{money(selected.quoted_amount)}</b></div>
-            {admin && <div className="field" style={{marginTop:18}}><label>Project status</label><select disabled={busy} value={selected.status} onChange={e=>void changeStatus(selected,e.target.value)}>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>}
+            {admin && <div className="formgrid" style={{marginTop:18}}>
+              <div className="field"><label>Project status</label><select disabled={busy} value={selected.status} onChange={e=>void changeStatus(selected,e.target.value)}>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+              <div className="field"><label>Assigned staff member</label><select disabled={busy} value={selected.assigned_to || ""} onChange={e=>void assignProject(selected,e.target.value)}><option value="">Unassigned</option>{staff.map(person=><option key={person.id} value={person.id}>{person.full_name || person.id.slice(0,8)} · {person.role}</option>)}</select></div>
+            </div>}
           </div>
           <div className="card">
             <div className="sectionHead"><div><h2>Milestones</h2><p className="muted">A clear path through the work.</p></div><span className="pill">{milestones.filter(m=>["approved","completed"].includes(m.status)).length}/{milestones.length} done</span></div>
