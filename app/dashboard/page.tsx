@@ -150,7 +150,12 @@ export default function DashboardPage() {
         status
       }).eq("id",milestone.id);
       if(error) throw error;
-      if(selected) await loadDetail(selected);
+      if(selected) {
+        await loadProjects();
+        const {data:updated,error:refreshError} = await db().from("project_requests").select("*").eq("id",selected.id).single();
+        if(refreshError) throw refreshError;
+        await loadDetail(updated as Project);
+      }
       setMessage("Milestone updated.");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not update milestone."); }
     finally { setBusy(false); }
