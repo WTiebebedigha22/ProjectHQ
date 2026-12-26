@@ -113,18 +113,18 @@ export default function DashboardPage() {
     total: projects.length,
     active: projects.filter(p => !["completed","cancelled"].includes(p.status)).length,
     completed: projects.filter(p => p.status === "completed").length,
-    attention: projects.filter(p => ["awaiting_student","revision","blocked"].includes(p.status)).length
+    attention: projects.filter(p => ["awaiting_student","revision"].includes(p.status)).length
   }),[projects]);
 
   async function changeStatus(project:Project,status:string) {
     setBusy(true); setError(""); setMessage("");
     try {
       const {error} = await db().from("project_requests").update({
-        status, progress: status === "completed" ? 100 : status === "submitted" ? 0 : project.progress
+        status, progress: status === "completed" ? 100 : project.progress
       }).eq("id",project.id);
       if(error) throw error;
       await loadProjects();
-      setSelected({...project,status,progress:status === "completed" ? 100 : status === "submitted" ? 0 : project.progress});
+      setSelected({...project,status,progress:status === "completed" ? 100 : project.progress});
       setMessage("Project status updated.");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not update status."); }
     finally { setBusy(false); }
