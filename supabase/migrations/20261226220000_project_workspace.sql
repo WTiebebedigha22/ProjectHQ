@@ -288,3 +288,29 @@ begin
 end;
 $$;
 revoke all on function public.log_project_status_change() from public, anon, authenticated;
+
+
+-- Do not allow a signed-in user to grant themselves staff/admin privileges.
+-- Trusted administrative provisioning (service-role operations) can still set roles.
+create or replace function public.prevent_self_role_escalation()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if auth.uid() is not null then
+    if tg_op = 'INSERT' and new.role is distinct from 'student' then
+      raise exception 'New accounts must start with the student role.';
+    end if;
+    if tg_op = 'UPDATE' and new.role is distinct from old.role then
+      raise exception 'Only trusted administrative provisioning can change account roles.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.prevent_self_role_escalation() from public, anon, authenticated;
+drop trigger if exists profiles_prevent_role_escalation on public.profiles;
+create trigger profiles_prevent_role_escalation
+before insert or update of role on public.profiles
+for each row execute function public.prevent_self_role_escalation();
