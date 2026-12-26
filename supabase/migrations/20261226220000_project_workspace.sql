@@ -142,6 +142,7 @@ with check (exists (select 1 from public.profiles p
 create or replace function public.seed_project_milestones()
 returns trigger
 language plpgsql
+security definer
 set search_path = ''
 as $$
 declare
@@ -167,6 +168,8 @@ begin
 end;
 $$;
 
+revoke all on function public.seed_project_milestones() from public, anon, authenticated;
+
 drop trigger if exists project_requests_seed_milestones on public.project_requests;
 create trigger project_requests_seed_milestones
 after insert on public.project_requests
@@ -176,6 +179,7 @@ for each row execute function public.seed_project_milestones();
 create or replace function public.log_project_status_change()
 returns trigger
 language plpgsql
+security definer
 set search_path = ''
 as $$
 begin
@@ -187,6 +191,8 @@ begin
   return new;
 end;
 $$;
+
+revoke all on function public.log_project_status_change() from public, anon, authenticated;
 
 drop trigger if exists project_requests_log_status on public.project_requests;
 create trigger project_requests_log_status
