@@ -7,12 +7,12 @@ import { createClient, type SupabaseClient, type User } from "@supabase/supabase
 type Project = {
   id: string; request_code: string; topic: string; request_type: string; status: string;
   progress: number; quoted_amount: number; created_at: string; deadline: string | null;
-  guest_name: string | null; guest_phone: string | null; student_id: string | null;
+  guest_name: string | null; guest_phone: string | null; student_id: string | null; assigned_to: string | null;
 };
-type Milestone = { id: string; title: string; description: string | null; sequence: number; status: string; due_date: string | null };
+type Milestone = { id: string; title: string; description: string | null; sort_order: number; status: string; due_date: string | null };
 type Comment = { id: string; author_id: string; body: string; created_at: string };
-type DocumentRow = { id: string; file_name: string; storage_path: string; size_bytes: number; created_at: string };
-type Notice = { id: string; title: string; message: string; read_at: string | null; created_at: string };
+type DocumentRow = { id: string; file_name: string; storage_path: string; file_size: number | null; is_student_visible: boolean; created_at: string };
+type Notice = { id: string; title: string; body: string; read_at: string | null; created_at: string };
 
 const statuses: Record<string,string> = {
   submitted: "Submitted", reviewed: "Reviewed", in_progress: "In progress",
@@ -42,7 +42,7 @@ export default function DashboardPage() {
   const [milestones,setMilestones] = useState<Milestone[]>([]);
   const [comments,setComments] = useState<Comment[]>([]);
   const [documents,setDocuments] = useState<DocumentRow[]>([]);
-  const [notices,setNotices] = useState<Notice[]>([]);
+  const [notices,setNotices] = useState<Notice[]>([]);\n  const [staff,setStaff] = useState<{id:string;full_name:string;role:string}[]>([]);\n  const [internalNote,setInternalNote] = useState(false);
   const [comment,setComment] = useState("");
   const [filter,setFilter] = useState("all");
   const [loading,setLoading] = useState(true);
@@ -63,9 +63,9 @@ export default function DashboardPage() {
     setError("");
     const c = db();
     const [m,cm,d] = await Promise.all([
-      c.from("project_milestones").select("id,title,description,sequence,status,due_date").eq("request_id",project.id).order("sequence"),
-      c.from("project_comments").select("id,author_id,body,created_at").eq("request_id",project.id).order("created_at"),
-      c.from("project_documents").select("id,file_name,storage_path,size_bytes,created_at").eq("request_id",project.id).order("created_at",{ascending:false})
+      c.from("request_milestones").select("id,title,description,sort_order,status,due_date").eq("request_id",project.id).order("sort_order"),
+      c.from("request_comments").select("id,author_id,body,is_internal,created_at").eq("request_id",project.id).order("created_at"),
+      c.from("request_files").select("id,file_name,storage_path,file_size,is_student_visible,created_at").eq("request_id",project.id).order("created_at",{ascending:false})
     ]);
     const failure = m.error || cm.error || d.error;
     if (failure) { setError(failure.message); return; }
@@ -86,7 +86,7 @@ export default function DashboardPage() {
         setUser(current);
         const [{data:profile,error:profileError},{data:notificationData,error:notificationError}] = await Promise.all([
           c.from("profiles").select("role").eq("id",current.id).maybeSingle(),
-          c.from("user_notifications").select("id,title,message,read_at,created_at").order("created_at",{ascending:false}).limit(8)
+          c.from("notifications").select("id,title,body,read_at,created_at").order("created_at",{ascending:false}).limit(8)
         ]);
         if (profileError) throw profileError;
         if (notificationError) throw notificationError;
@@ -152,7 +152,7 @@ export default function DashboardPage() {
   async function uploadDocument(file?:File) {
     if(!selected || !user || !file) return;
     setError(""); setMessage("");
-    const allowed = ["application/pdf","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.presentationml.presentation","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","image/png","image/jpeg","text/plain"];
+    const allowed = ["application/pdf","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.ms-powerpoint","application/vnd.openxmlformats-officedocument.presentationml.presentation","image/png","image/jpeg","text/plain"];
     if(file.size > 20*1024*1024) { setError("Files must be 20 MB or smaller."); return; }
     if(!allowed.includes(file.type)) { setError("This file type is not supported."); return; }
     setBusy(true);
@@ -160,7 +160,7 @@ export default function DashboardPage() {
     const path = selected.id+"/"+Date.now()+"-"+safeName;
     try {
       const c = db();
-      const {error:uploadError} = await c.storage.from("project-documents").upload(path,file,{upsert:false,contentType:file.type});
+      const {error:uploadError} = await c.storage.from("projecthq-files").upload(path,file,{upsert:false,contentType:file.type});
       if(uploadError) throw uploadError;
       const {error:rowError} = await c.from("project_documents").insert({
         request_id:selected.id,uploaded_by:user.id,file_name:file.name,storage_path:path,content_type:file.type,size_bytes:file.size
@@ -174,7 +174,7 @@ export default function DashboardPage() {
 
   async function downloadDocument(doc:DocumentRow) {
     setError("");
-    const {data,error} = await db().storage.from("project-documents").createSignedUrl(doc.storage_path,60);
+    const {data,error} = await db().storage.from("projecthq-files").createSignedUrl(doc.storage_path,60);
     if(error) { setError(error.message); return; }
     window.open(data.signedUrl,"_blank","noopener,noreferrer");
   }
@@ -226,21 +226,21 @@ export default function DashboardPage() {
           </div>
           <div className="card">
             <div className="sectionHead"><div><h2>Milestones</h2><p className="muted">A clear path through the work.</p></div><span className="pill">{milestones.filter(m=>["approved","completed"].includes(m.status)).length}/{milestones.length} done</span></div>
-            {milestones.length===0?<p className="muted">Milestones will appear when the project plan is created.</p>:<div className="milestone-list">{milestones.map(m=><div className="milestone" key={m.id}><div className="milestone-marker">{["approved","completed"].includes(m.status)?"✓":m.sequence}</div><div className="milestone-copy"><b>{m.title}</b><p className="muted">{m.description}</p>{m.due_date&&<small className="muted">Due {date(m.due_date)}</small>}</div>{admin?<select disabled={busy} aria-label={"Status for "+m.title} value={m.status} onChange={e=>void changeMilestone(m,e.target.value)}>{Object.entries(milestoneStatuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>:<span className="pill">{milestoneStatuses[m.status]||m.status}</span>}</div>)}</div>}
+            {milestones.length===0?<p className="muted">Milestones will appear when the project plan is created.</p>:<div className="milestone-list">{milestones.map(m=><div className="milestone" key={m.id}><div className="milestone-marker">{["approved","completed"].includes(m.status)?"✓":m.sort_order}</div><div className="milestone-copy"><b>{m.title}</b><p className="muted">{m.description}</p>{m.due_date&&<small className="muted">Due {date(m.due_date)}</small>}</div>{admin?<select disabled={busy} aria-label={"Status for "+m.title} value={m.status} onChange={e=>void changeMilestone(m,e.target.value)}>{Object.entries(milestoneStatuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>:<span className="pill">{milestoneStatuses[m.status]||m.status}</span>}</div>)}</div>}
           </div>
           <div className="card">
-            <div className="sectionHead"><div><h2>Files and deliverables</h2><p className="muted">Private project documents · 20 MB maximum per file</p></div><label className={"btn "+(busy?"disabled":"")}>Upload file<input type="file" hidden disabled={busy} accept=".pdf,.doc,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.txt" onChange={e=>{void uploadDocument(e.target.files?.[0]);e.currentTarget.value="";}}/></label></div>
-            {documents.length===0?<p className="muted">No files have been shared yet.</p>:<div className="document-list">{documents.map(doc=><div className="document-row" key={doc.id}><div><b>{doc.file_name}</b><small className="muted">{fileSize(doc.size_bytes)} · {date(doc.created_at)}</small></div><button className="btn ghost" onClick={()=>void downloadDocument(doc)}>Download</button></div>)}</div>}
+            <div className="sectionHead"><div><h2>Files and deliverables</h2><p className="muted">Private project documents · 20 MB maximum per file</p></div><label className={"btn "+(busy?"disabled":"")}>Upload file<input type="file" hidden disabled={busy} accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.txt" onChange={e=>{void uploadDocument(e.target.files?.[0]);e.currentTarget.value="";}}/></label></div>
+            {documents.length===0?<p className="muted">No files have been shared yet.</p>:<div className="document-list">{documents.map(doc=><div className="document-row" key={doc.id}><div><b>{doc.file_name}</b><small className="muted">{fileSize((doc.file_size || 0))} · {date(doc.created_at)}</small></div><button className="btn ghost" onClick={()=>void downloadDocument(doc)}>Download</button></div>)}</div>}
           </div>
           <div className="card">
             <div className="sectionHead"><div><h2>Feedback and discussion</h2><p className="muted">Keep project communication in one place.</p></div></div>
-            <div className="comment-list">{comments.length===0?<p className="muted">No feedback yet. Start the conversation below.</p>:comments.map(c=><article className="comment" key={c.id}><div className="comment-meta"><b>{c.author_id===user.id?"You":"ProjectHQ team / student"}</b><small className="muted">{date(c.created_at)}</small></div><p>{c.body}</p></article>)}</div>
-            <div className="field" style={{marginTop:14}}><label htmlFor="project-comment">Add a message</label><textarea id="project-comment" value={comment} onChange={e=>setComment(e.target.value)} maxLength={5000} placeholder="Ask a question, share an update or respond to feedback…"/><div className="comment-actions"><small className="muted">{comment.length}/5000</small><button className="btn" disabled={busy||!comment.trim()} onClick={()=>void sendComment()}>Post message</button></div></div>
+            <div className="comment-list">{comments.length===0?<p className="muted">No feedback yet. Start the conversation below.</p>:comments.map(c=><article className="comment" key={c.id}><div className="comment-meta"><b>{c.author_id===user.id?"You":"ProjectHQ team / student"}</b><small className="muted">{date(c.created_at)}</small></div><p>{c.body}</p>{admin && c.is_internal && <small className="pill">Internal note</small>}</article>)}</div>
+            <div className="field" style={{marginTop:14}}><label htmlFor="project-comment">Add a message</label>{admin && <label className="check"><input type="checkbox" checked={internalNote} onChange={e=>setInternalNote(e.target.checked)}/>Internal team note (hidden from student)</label>}<textarea id="project-comment" value={comment} onChange={e=>setComment(e.target.value)} maxLength={5000} placeholder="Ask a question, share an update or respond to feedback…"/><div className="comment-actions"><small className="muted">{comment.length}/5000</small><button className="btn" disabled={busy||!comment.trim()} onClick={()=>void sendComment()}>Post message</button></div></div>
           </div>
         </>}
       </section>
     </div>
-    <section className="section"><div className="sectionHead"><div><div className="eyebrow">Updates</div><h2>Notifications</h2></div></div><div className="notification-list">{notices.length===0?<p className="muted">No notifications yet.</p>:notices.map(n=><button className={"notification "+(!n.read_at?"unread":"")} key={n.id} onClick={()=>void markRead(n)}><b>{n.title}</b><span>{n.message}</span><small className="muted">{date(n.created_at)} · {n.read_at?"Read":"Mark as read"}</small></button>)}</div></section>
+    <section className="section"><div className="sectionHead"><div><div className="eyebrow">Updates</div><h2>Notifications</h2></div></div><div className="notification-list">{notices.length===0?<p className="muted">No notifications yet.</p>:notices.map(n=><button className={"notification "+(!n.read_at?"unread":"")} key={n.id} onClick={()=>void markRead(n)}><b>{n.title}</b><span>{n.body}</span><small className="muted">{date(n.created_at)} · {n.read_at?"Read":"Mark as read"}</small></button>)}</div></section>
     <footer className="foot"><span>© {new Date().getFullYear()} ProjectHQ</span><span>Students remain the authors of their assessed work.</span></footer>
   </main>;
 }
