@@ -298,13 +298,10 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  if auth.uid() is not null then
-    if tg_op = 'INSERT' and new.role is distinct from 'student' then
-      raise exception 'New accounts must start with the student role.';
-    end if;
-    if tg_op = 'UPDATE' and new.role is distinct from old.role then
-      raise exception 'Only trusted administrative provisioning can change account roles.';
-    end if;
+  if tg_op = 'INSERT' then
+    new.role := 'student';
+  elsif auth.uid() is not null and new.role is distinct from old.role then
+    raise exception 'Only trusted administrative provisioning can change account roles.';
   end if;
   return new;
 end;
