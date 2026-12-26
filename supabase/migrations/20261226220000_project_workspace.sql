@@ -235,3 +235,55 @@ using (bucket_id = 'project-documents' and exists (
   select 1 from public.profiles p
   where p.id = (select auth.uid()) and p.role in ('admin','staff')
 ));
+
+
+-- Keep the overall progress percentage in sync with milestone completion.
+create or replace function public.sync_project_progress()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_request_id uuid;
+  v_total integer;
+  v_done integer;
+begin
+  v_request_id := coalesce(new.request_id, old.request_id);
+  select count(*), count(*) filter (where status in ('approved','completed'))
+    into v_total, v_done
+    from public.project_milestones where request_id = v_request_id;
+  update public.project_requests
+    set progress = case when v_total = 0 then 0 else round((v_done::numeric / v_total) * 100)::integer end
+    where id = v_request_id and status <> 'completed';
+  return coalesce(new, old);
+end;
+$$;
+revoke all on function public.sync_project_progress() from public, anon, authenticated;
+drop trigger if exists project_milestones_sync_progress on public.project_milestones;
+create trigger project_milestones_sync_progress
+after insert or update of status or delete on public.project_milestones
+for each row execute function public.sync_project_progress();
+
+-- Notify the registered student when the team changes the project status.
+create or replace function public.log_project_status_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.status is distinct from new.status then
+    insert into public.request_activity(request_id, actor_id, action, details)
+    values (new.id, auth.uid(), 'status_changed',
+      jsonb_build_object('from', old.status, 'to', new.status));
+    if new.student_id is not null then
+      insert into public.user_notifications(user_id, request_id, title, message)
+      values (new.student_id, new.id, 'Project status updated',
+        'Your project "' || new.topic || '" is now ' || replace(new.status, '_', ' ') || '.');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.log_project_status_change() from public, anon, authenticated;
