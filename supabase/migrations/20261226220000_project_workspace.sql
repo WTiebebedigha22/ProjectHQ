@@ -311,3 +311,10 @@ drop trigger if exists profiles_prevent_role_escalation on public.profiles;
 create trigger profiles_prevent_role_escalation
 before insert or update of role on public.profiles
 for each row execute function public.prevent_self_role_escalation();
+
+
+-- Explicit Data API privileges; RLS remains the row-level boundary.
+grant select, insert, update, delete on public.project_milestones to authenticated;
+grant select, insert on public.project_comments to authenticated;
+grant select, insert on public.project_documents to authenticated;
+grant select, insert, update on public.user_notifications to authenticated;
