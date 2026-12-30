@@ -42,7 +42,8 @@ export default function DashboardPage() {
   const [milestones,setMilestones] = useState<Milestone[]>([]);
   const [comments,setComments] = useState<Comment[]>([]);
   const [documents,setDocuments] = useState<DocumentRow[]>([]);
-  const [notices,setNotices] = useState<Notice[]>([]);\n  const [alertsEnabled,setAlertsEnabled] = useState(true);\n  const [notificationMenuOpen,setNotificationMenuOpen] = useState(false);
+  const [notices,setNotices] = useState<Notice[]>([]);
+  const [alertsEnabled,setAlertsEnabled] = useState(true);\n  const [notificationMenuOpen,setNotificationMenuOpen] = useState(false);
   const [staff,setStaff] = useState<{id:string;full_name:string;role:string}[]>([]);
   const [internalNote,setInternalNote] = useState(false);
   const [comment,setComment] = useState("");
