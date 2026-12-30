@@ -218,7 +218,7 @@ export default function DashboardPage() {
   if(!user) return <main className="shell"><header className="nav"><Link className="brand" href="/">Project<span>HQ</span></Link></header><section className="card" style={{maxWidth:560,margin:"70px auto"}}><div className="eyebrow">Secure workspace</div><h1>Sign in to continue</h1><p className="muted">Your projects, feedback and documents are available after signing in.</p><Link className="btn" href="/?signin=1">Go to sign in</Link></section></main>;
 
   return <main className="shell">
-    <header className="nav"><Link className="brand" href="/">Project<span>HQ</span></Link><div className="navlinks"><span className="muted hideMobile">{user.email}</span><button className="btn ghost" onClick={signOut}>Sign out</button></div></header>
+    <header className="nav"><Link className="brand" href="/">Project<span>HQ</span></Link><div className="navlinks"><Link className="btn ghost" href="/guides">Student guides</Link><span className="muted hideMobile">{user.email}</span><button className="btn ghost" onClick={signOut}>Sign out</button></div></header>
     {error && <div className="error" role="alert">{error}</div>}
     {message && <div className="success" role="status">{message}</div>}
     <section className="section">
