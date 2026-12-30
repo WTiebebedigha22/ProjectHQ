@@ -97,7 +97,10 @@ export default function DashboardPage() {
         ]);
         if (profileError) throw profileError;
         if (notificationError) throw notificationError;
+        const {data:preferences,error:preferencesError} = await c.from("notification_preferences").select("in_app_enabled").eq("user_id",current.id).maybeSingle();
+        if (preferencesError && !["42P01","PGRST205"].includes(preferencesError.code || "")) throw preferencesError;
         if (!active) return;
+        setAlertsEnabled(preferences?.in_app_enabled ?? true);
         setRole(profile?.role || "student");
         if (profile?.role === "admin" || profile?.role === "staff") {
           const {data:team,error:teamError} = await c.from("profiles").select("id,full_name,role").in("role",["admin","staff"]).order("full_name");
@@ -245,7 +248,7 @@ export default function DashboardPage() {
   if(!user) return <main className="shell"><header className="nav"><Link className="brand" href="/">Project<span>HQ</span></Link></header><section className="card" style={{maxWidth:560,margin:"70px auto"}}><div className="eyebrow">Secure workspace</div><h1>Sign in to continue</h1><p className="muted">Your projects, feedback and documents are available after signing in.</p><Link className="btn" href="/?signin=1">Go to sign in</Link></section></main>;
 
   return <main className="shell">
-    <header className="nav"><Link className="brand" href="/">Project<span>HQ</span></Link><div className="navlinks"><Link className="btn ghost" href="/guides">Student guides</Link><span className="muted hideMobile">{user.email}</span><button className="btn ghost" onClick={signOut}>Sign out</button></div></header>
+    <header className="nav"><Link className="brand" href="/">Project<span>HQ</span></Link><nav className="navlinks"><Link className="btn ghost hideMobile" href="/guides">Student guides</Link><div className="notification-nav"><button className="notification-bell" aria-label="Open notifications" aria-expanded={notificationMenuOpen} onClick={()=>setNotificationMenuOpen(v=>!v)}>🔔{alertsEnabled&&notices.filter(n=>!n.read_at).length>0&&<span className="notification-count">{notices.filter(n=>!n.read_at).length}</span>}</button>{notificationMenuOpen&&<div className="notification-popover"><div className="notification-popover-head"><b>Notifications</b><span className="muted">{notices.filter(n=>!n.read_at).length} unread</span></div><label className="notification-toggle"><input type="checkbox" checked={alertsEnabled} onChange={e=>void toggleInAppAlerts(e.target.checked)}/> Enable optional in-app alerts</label><p className="notification-email-note">Email updates for registered accounts remain on, including project activity, deadlines, feedback and notices.</p>{notices.length===0?<p className="muted">You’re all caught up.</p>:notices.slice(0,6).map(n=><button key={n.id} className={"notification-pop-item "+(!n.read_at?"unread":"")} onClick={()=>void markRead(n)}><b>{n.title}</b><span>{n.body}</span><small>{date(n.created_at)} · {n.read_at?"Read":"Mark read"}</small></button>)}<button className="notification-view-all" onClick={()=>{setNotificationMenuOpen(false);document.getElementById("notification-center")?.scrollIntoView({behavior:"smooth"});}}>View all notifications</button></div>}</div><span className="muted hideMobile">{user.email}</span><button className="btn ghost" onClick={signOut}>Sign out</button></nav></header>
     {error && <div className="error" role="alert">{error}</div>}
     {message && <div className="success" role="status">{message}</div>}
     <section className="section">
