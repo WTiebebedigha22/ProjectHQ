@@ -72,6 +72,26 @@ export default function DashboardPage() {
     setProjects((data || []) as Project[]);
   },[]);
 
+  const loadAccountability = useCallback(async () => {
+    const c = db();
+    const {data:events,error:eventError} = await c.from("admin_accountability_events")
+      .select("id,request_id,actor_id,event_type,details,created_at")
+      .order("created_at",{ascending:false}).limit(150);
+    if(eventError) throw eventError;
+    const rows = events || [];
+    const actorIds = [...new Set(rows.map((row:any)=>row.actor_id).filter(Boolean))];
+    const requestIds = [...new Set(rows.map((row:any)=>row.request_id).filter(Boolean))];
+    const [{data:actors,error:actorsError},{data:requestLabels,error:labelsError}] = await Promise.all([
+      actorIds.length ? c.from("profiles").select("id,full_name").in("id",actorIds) : Promise.resolve({data:[],error:null} as any),
+      requestIds.length ? c.from("project_requests").select("id,request_code,topic").in("id",requestIds) : Promise.resolve({data:[],error:null} as any)
+    ]);
+    if(actorsError) throw actorsError;
+    if(labelsError) throw labelsError;
+    const actorMap = new Map((actors||[]).map((p:any)=>[p.id,p.full_name||"Administrator"]));
+    const requestMap = new Map((requestLabels||[]).map((p:any)=>[p.id,(p.request_code||p.id.slice(0,8))+" · "+p.topic]));
+    setAccountabilityRows(rows.map((row:any)=>({...row,actor_name:actorMap.get(row.actor_id)||"System / unavailable",request_label:requestMap.get(row.request_id)||"Project request"})));
+  },[]);
+
   const loadDetail = useCallback(async (project:Project) => {
     setSelected(project);
     setError("");
@@ -113,19 +133,7 @@ export default function DashboardPage() {
           const {data:team,error:teamError} = await c.from("profiles").select("id,full_name,role").in("role",["admin","staff"]).order("full_name");
           if (teamError) throw teamError;
           setStaff((team || []) as {id:string;full_name:string;role:string}[]);
-          const {data:events,error:eventError} = await c.from("admin_accountability_events").select("id,request_id,actor_id,event_type,details,created_at").order("created_at",{ascending:false}).limit(150);
-          if(eventError) throw eventError;
-          const eventRows = events || [];
-          const actorIds = [...new Set(eventRows.map((row:any)=>row.actor_id).filter(Boolean))];
-          const requestIds = [...new Set(eventRows.map((row:any)=>row.request_id).filter(Boolean))];
-          const [{data:actors,error:actorsError},{data:requestLabels,error:labelsError}] = await Promise.all([
-            actorIds.length ? c.from("profiles").select("id,full_name").in("id",actorIds) : Promise.resolve({data:[],error:null} as any),
-            requestIds.length ? c.from("project_requests").select("id,request_code,topic").in("id",requestIds) : Promise.resolve({data:[],error:null} as any)
-          ]);
-          if(actorsError) throw actorsError; if(labelsError) throw labelsError;
-          const actorMap = new Map((actors||[]).map((p:any)=>[p.id,p.full_name||"Administrator"]));
-          const requestMap = new Map((requestLabels||[]).map((p:any)=>[p.id,(p.request_code||p.id.slice(0,8))+" · "+p.topic]));
-          setAccountabilityRows(eventRows.map((row:any)=>({...row,actor_name:actorMap.get(row.actor_id)||"System / unavailable",request_label:requestMap.get(row.request_id)||"Project request"})));
+          await loadAccountability();
         }
         setNotices((notificationData || []) as Notice[]);
         await loadProjects();
@@ -134,7 +142,7 @@ export default function DashboardPage() {
     };
     void init();
     return () => { active = false; };
-  },[loadProjects]);
+  },[loadProjects,loadAccountability]);
 
   const visibleProjects = useMemo(() => filter === "all" ? projects : projects.filter(p => p.status === filter),[projects,filter]);
   const stats = useMemo(() => ({
@@ -152,6 +160,7 @@ export default function DashboardPage() {
       }).eq("id",project.id);
       if(error) throw error;
       await loadProjects();
+      if(admin) await loadAccountability();
       setSelected({...project,status,progress:status === "completed" ? 100 : project.progress});
       setMessage("Project status updated.");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not update status."); }
@@ -164,14 +173,7 @@ export default function DashboardPage() {
     try {
       const {error} = await db().from("payment_verifications").insert({request_id:paymentRequestId,payment_reference:paymentReference.trim(),amount:Number(paymentAmount),outcome:paymentOutcome,notes:paymentNotes.trim()||null,verified_by:user.id});
       if(error) throw error;
-      const {data:events,error:eventsError} = await db().from("admin_accountability_events").select("id,request_id,actor_id,event_type,details,created_at").order("created_at",{ascending:false}).limit(150);
-      if(eventsError) throw eventsError;
-      const actorIds=[...new Set((events||[]).map((row:any)=>row.actor_id).filter(Boolean))];
-      const requestIds=[...new Set((events||[]).map((row:any)=>row.request_id).filter(Boolean))];
-      const [{data:actors},{data:requestLabels}] = await Promise.all([actorIds.length?db().from("profiles").select("id,full_name").in("id",actorIds):Promise.resolve({data:[] as any[]}),requestIds.length?db().from("project_requests").select("id,request_code,topic").in("id",requestIds):Promise.resolve({data:[] as any[]})]);
-      const actorMap=new Map((actors||[]).map((p:any)=>[p.id,p.full_name||"Administrator"]));
-      const requestMap=new Map((requestLabels||[]).map((p:any)=>[p.id,(p.request_code||p.id.slice(0,8))+" · "+p.topic]));
-      setAccountabilityRows((events||[]).map((row:any)=>({...row,actor_name:actorMap.get(row.actor_id)||"System / unavailable",request_label:requestMap.get(row.request_id)||"Project request"})));
+      await loadAccountability();
       setPaymentReference(""); setPaymentAmount(""); setPaymentNotes("");
       setMessage("Payment verification recorded in the shared administrator log.");
     } catch(e) { setError(e instanceof Error?e.message:"Could not record payment verification."); }
@@ -186,6 +188,7 @@ export default function DashboardPage() {
       const updated = {...project,assigned_to:assignedTo || null};
       setSelected(updated);
       await loadProjects();
+      if(admin) await loadAccountability();
       setMessage("Project assignment updated.");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not assign project."); }
     finally { setBusy(false); }
@@ -300,7 +303,7 @@ export default function DashboardPage() {
         <div className="workspace-stat"><span>Needs attention</span><b>{stats.attention}</b></div>
       </div>
     </section>
-    {admin && <section className="section"><div className="card"><div className="eyebrow">Shared administrator records</div><h2>Accountability log</h2><p className="muted">A shared, read-only history of project request ownership, acceptance and payment verification across all administrators.</p><div className="formgrid" style={{marginTop:16}}><div className="field"><label>Project request</label><select value={paymentRequestId} onChange={e=>setPaymentRequestId(e.target.value)}><option value="">Choose a request</option>{projects.map(p=><option key={p.id} value={p.id}>{p.request_code||p.id.slice(0,8)} · {p.topic}</option>)}</select></div><div className="field"><label>Payment reference</label><input value={paymentReference} onChange={e=>setPaymentReference(e.target.value)} maxLength={180} placeholder="Bank transfer / receipt reference"/></div><div className="field"><label>Amount (NGN)</label><input type="number" min="1" step="0.01" value={paymentAmount} onChange={e=>setPaymentAmount(e.target.value)} placeholder="e.g. 50000"/></div><div className="field"><label>Verification outcome</label><select value={paymentOutcome} onChange={e=>setPaymentOutcome(e.target.value)}><option value="verified">Verified</option><option value="rejected">Rejected</option></select></div><div className="field full"><label>Verification notes (optional)</label><textarea value={paymentNotes} onChange={e=>setPaymentNotes(e.target.value)} maxLength={1500} placeholder="Add a short reason or reconciliation note."/></div><div className="field full"><button className="btn" disabled={busy||!paymentRequestId||!paymentReference.trim()||!paymentAmount||Number(paymentAmount)<=0} onClick={()=>void recordPaymentVerification()}>Record payment verification</button><small className="muted">Records the signed-in administrator and timestamp. Entries cannot be edited or deleted.</small></div></div><div className="divider" style={{margin:"22px 0"}}/><h3>Shared activity history</h3>{accountabilityRows.length===0?<p className="muted">No administrator activity has been recorded yet. New request assignments, acceptances, status changes and payment verification decisions will appear here.</p>:<div className="document-list">{accountabilityRows.map(row=><article className="document-row" key={row.id}><div><b>{row.event_type==="request_accepted"?"Request accepted":row.event_type==="request_assigned"?"Request assigned":row.event_type==="request_unassigned"?"Request unassigned":row.event_type==="request_status_changed"?"Request status changed":row.event_type==="payment_verified"?"Payment verified":row.event_type==="payment_rejected"?"Payment rejected":row.event_type.replaceAll("_"," ")}</b><small className="muted">{row.request_label} · By {row.actor_name}</small><small className="muted">{new Date(row.created_at).toLocaleString("en-NG")}</small>{row.details?.reference&&<small className="muted">Ref: {row.details.payment_reference} · {money(Number(row.details.amount||0))}</small>}{row.details?.previous_assignee!==undefined&&<small className="muted">Assignment: {row.details.previous_assignee||"Unassigned"} → {row.details.new_assignee||"Unassigned"}</small>}{row.details?.previous_status&&<small className="muted">Status: {row.details.previous_status} → {row.details.new_status}</small>}{row.details?.notes&&<small className="muted">Note: {row.details.notes}</small>}</div></article>)}</div>}</div></section>}
+    {admin && <section className="section"><div className="card"><div className="eyebrow">Shared administrator records</div><h2>Accountability log</h2><p className="muted">A shared, read-only history of project request ownership, acceptance and payment verification across all administrators.</p><div className="formgrid" style={{marginTop:16}}><div className="field"><label>Project request</label><select value={paymentRequestId} onChange={e=>setPaymentRequestId(e.target.value)}><option value="">Choose a request</option>{projects.map(p=><option key={p.id} value={p.id}>{p.request_code||p.id.slice(0,8)} · {p.topic}</option>)}</select></div><div className="field"><label>Payment reference</label><input value={paymentReference} onChange={e=>setPaymentReference(e.target.value)} maxLength={180} placeholder="Bank transfer / receipt reference"/></div><div className="field"><label>Amount (NGN)</label><input type="number" min="1" step="0.01" value={paymentAmount} onChange={e=>setPaymentAmount(e.target.value)} placeholder="e.g. 50000"/></div><div className="field"><label>Verification outcome</label><select value={paymentOutcome} onChange={e=>setPaymentOutcome(e.target.value)}><option value="verified">Verified</option><option value="rejected">Rejected</option></select></div><div className="field full"><label>Verification notes (optional)</label><textarea value={paymentNotes} onChange={e=>setPaymentNotes(e.target.value)} maxLength={1500} placeholder="Add a short reason or reconciliation note."/></div><div className="field full"><button className="btn" disabled={busy||!paymentRequestId||!paymentReference.trim()||!paymentAmount||Number(paymentAmount)<=0} onClick={()=>void recordPaymentVerification()}>Record payment verification</button><small className="muted">Records the signed-in administrator and timestamp. Entries cannot be edited or deleted.</small></div></div><div className="divider" style={{margin:"22px 0"}}/><h3>Shared activity history</h3>{accountabilityRows.length===0?<p className="muted">No administrator activity has been recorded yet. New request assignments, acceptances, status changes and payment verification decisions will appear here.</p>:<div className="document-list">{accountabilityRows.map(row=><article className="document-row" key={row.id}><div><b>{row.event_type==="request_accepted"?"Request accepted":row.event_type==="request_assigned"?"Request assigned":row.event_type==="request_unassigned"?"Request unassigned":row.event_type==="request_status_changed"?"Request status changed":row.event_type==="payment_verified"?"Payment verified":row.event_type==="payment_rejected"?"Payment rejected":row.event_type.replaceAll("_"," ")}</b><small className="muted">{row.request_label} · By {row.actor_name}</small><small className="muted">{new Date(row.created_at).toLocaleString("en-NG")}</small>{row.details?.payment_reference&&<small className="muted">Ref: {row.details.payment_reference} · {money(Number(row.details.amount||0))}</small>}{row.details?.previous_assignee!==undefined&&<small className="muted">Assignment: {row.details.previous_assignee||"Unassigned"} → {row.details.new_assignee||"Unassigned"}</small>}{row.details?.previous_status&&<small className="muted">Status: {row.details.previous_status} → {row.details.new_status}</small>}{row.details?.notes&&<small className="muted">Note: {row.details.notes}</small>}</div></article>)}</div>}</div></section>}
     {admin && <section className="section"><div className="card"><div className="eyebrow">Admin communications</div><h2>Publish a student notice</h2><p className="muted">Notices are delivered to the selected audience through their notification centre and registered-account email queue.</p><div className="formgrid"><div className="field"><label>Notice title</label><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} maxLength={160} placeholder="e.g. Project submission update"/></div><div className="field"><label>Audience</label><select value={announcementAudience} onChange={e=>setAnnouncementAudience(e.target.value)}><option value="all">Everyone</option><option value="students">Students only</option><option value="admins">Admins and staff only</option></select></div><div className="field full"><label>Notice message</label><textarea value={announcementBody} onChange={e=>setAnnouncementBody(e.target.value)} maxLength={5000} placeholder="Write a clear update, deadline notice or important announcement…"/></div><div className="field full"><button className="btn" disabled={busy||!announcementTitle.trim()||!announcementBody.trim()} onClick={()=>void publishAnnouncement()}>Publish notice</button></div></div></div></section>}
     <div className="workspace-layout">
       <section className="card workspace-list">
