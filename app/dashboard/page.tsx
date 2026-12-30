@@ -43,6 +43,11 @@ export default function DashboardPage() {
   const [comments,setComments] = useState<Comment[]>([]);
   const [documents,setDocuments] = useState<DocumentRow[]>([]);
   const [notices,setNotices] = useState<Notice[]>([]);
+  const [alertsEnabled,setAlertsEnabled] = useState(true);
+  const [notificationMenuOpen,setNotificationMenuOpen] = useState(false);
+  const [announcementTitle,setAnnouncementTitle] = useState("");
+  const [announcementBody,setAnnouncementBody] = useState("");
+  const [announcementAudience,setAnnouncementAudience] = useState("all");
   const [staff,setStaff] = useState<{id:string;full_name:string;role:string}[]>([]);
   const [internalNote,setInternalNote] = useState(false);
   const [comment,setComment] = useState("");
@@ -92,7 +97,10 @@ export default function DashboardPage() {
         ]);
         if (profileError) throw profileError;
         if (notificationError) throw notificationError;
+        const {data:preferences,error:preferencesError} = await c.from("notification_preferences").select("in_app_enabled").eq("user_id",current.id).maybeSingle();
+        if (preferencesError && !["42P01","PGRST205"].includes(preferencesError.code || "")) throw preferencesError;
         if (!active) return;
+        setAlertsEnabled(preferences?.in_app_enabled ?? true);
         setRole(profile?.role || "student");
         if (profile?.role === "admin" || profile?.role === "staff") {
           const {data:team,error:teamError} = await c.from("profiles").select("id,full_name,role").in("role",["admin","staff"]).order("full_name");
@@ -205,6 +213,28 @@ export default function DashboardPage() {
     window.open(data.signedUrl,"_blank","noopener,noreferrer");
   }
 
+  async function publishAnnouncement() {
+    if(!user || !admin || !announcementTitle.trim() || !announcementBody.trim()) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const {error} = await db().from("admin_announcements").insert({author_id:user.id,title:announcementTitle.trim(),body:announcementBody.trim(),audience:announcementAudience});
+      if(error) throw error;
+      setAnnouncementTitle(""); setAnnouncementBody("");
+      const {data,error:refreshError} = await db().from("notifications").select("id,title,body,read_at,created_at").order("created_at",{ascending:false}).limit(12);
+      if(refreshError) throw refreshError;
+      setNotices((data||[]) as Notice[]);
+      setMessage("Notice published. It has been added to recipients’ notification centres and email queues.");
+    } catch(e) { setError(e instanceof Error ? e.message : "Could not publish notice."); }
+    finally { setBusy(false); }
+  }
+
+  async function toggleInAppAlerts(enabled:boolean) {
+    if(!user) return;
+    setAlertsEnabled(enabled);
+    const {error} = await db().from("notification_preferences").upsert({user_id:user.id,in_app_enabled:enabled,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+    if(error) { setAlertsEnabled(!enabled); setError(error.message); }
+  }
+
   async function markRead(notice:Notice) {
     if(notice.read_at) return;
     const {error} = await db().from("notifications").update({read_at:new Date().toISOString()}).eq("id",notice.id);
@@ -218,7 +248,7 @@ export default function DashboardPage() {
   if(!user) return <main className="shell"><header className="nav"><Link className="brand" href="/">Project<span>HQ</span></Link></header><section className="card" style={{maxWidth:560,margin:"70px auto"}}><div className="eyebrow">Secure workspace</div><h1>Sign in to continue</h1><p className="muted">Your projects, feedback and documents are available after signing in.</p><Link className="btn" href="/?signin=1">Go to sign in</Link></section></main>;
 
   return <main className="shell">
-    <header className="nav"><Link className="brand" href="/">Project<span>HQ</span></Link><div className="navlinks"><span className="muted hideMobile">{user.email}</span><button className="btn ghost" onClick={signOut}>Sign out</button></div></header>
+    <header className="nav"><Link className="brand" href="/">Project<span>HQ</span></Link><nav className="navlinks"><Link className="btn ghost hideMobile" href="/guides">Student guides</Link><div className="notification-nav"><button className="notification-bell" aria-label="Open notifications" aria-expanded={notificationMenuOpen} onClick={()=>setNotificationMenuOpen(v=>!v)}>🔔{alertsEnabled&&notices.filter(n=>!n.read_at).length>0&&<span className="notification-count">{notices.filter(n=>!n.read_at).length}</span>}</button>{notificationMenuOpen&&<div className="notification-popover"><div className="notification-popover-head"><b>Notifications</b><span className="muted">{notices.filter(n=>!n.read_at).length} unread</span></div><label className="notification-toggle"><input type="checkbox" checked={alertsEnabled} onChange={e=>void toggleInAppAlerts(e.target.checked)}/> Enable optional in-app alerts</label><p className="notification-email-note">Email updates for registered accounts remain on, including project activity, deadlines, feedback and notices.</p>{notices.length===0?<p className="muted">You’re all caught up.</p>:notices.slice(0,6).map(n=><button key={n.id} className={"notification-pop-item "+(!n.read_at?"unread":"")} onClick={()=>void markRead(n)}><b>{n.title}</b><span>{n.body}</span><small>{date(n.created_at)} · {n.read_at?"Read":"Mark read"}</small></button>)}<button className="notification-view-all" onClick={()=>{setNotificationMenuOpen(false);document.getElementById("notification-center")?.scrollIntoView({behavior:"smooth"});}}>View all notifications</button></div>}</div><span className="muted hideMobile">{user.email}</span><button className="btn ghost" onClick={signOut}>Sign out</button></nav></header>
     {error && <div className="error" role="alert">{error}</div>}
     {message && <div className="success" role="status">{message}</div>}
     <section className="section">
@@ -230,6 +260,7 @@ export default function DashboardPage() {
         <div className="workspace-stat"><span>Needs attention</span><b>{stats.attention}</b></div>
       </div>
     </section>
+    {admin && <section className="section"><div className="card"><div className="eyebrow">Admin communications</div><h2>Publish a student notice</h2><p className="muted">Notices are delivered to the selected audience through their notification centre and registered-account email queue.</p><div className="formgrid"><div className="field"><label>Notice title</label><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} maxLength={160} placeholder="e.g. Project submission update"/></div><div className="field"><label>Audience</label><select value={announcementAudience} onChange={e=>setAnnouncementAudience(e.target.value)}><option value="all">Everyone</option><option value="students">Students only</option><option value="admins">Admins and staff only</option></select></div><div className="field full"><label>Notice message</label><textarea value={announcementBody} onChange={e=>setAnnouncementBody(e.target.value)} maxLength={5000} placeholder="Write a clear update, deadline notice or important announcement…"/></div><div className="field full"><button className="btn" disabled={busy||!announcementTitle.trim()||!announcementBody.trim()} onClick={()=>void publishAnnouncement()}>Publish notice</button></div></div></div></section>}
     <div className="workspace-layout">
       <section className="card workspace-list">
         <div className="sectionHead"><div><h2>{admin ? "All submissions" : "My projects"}</h2><p className="muted">{visibleProjects.length} shown</p></div><select aria-label="Filter projects" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
@@ -269,7 +300,7 @@ export default function DashboardPage() {
         </>}
       </section>
     </div>
-    <section className="section"><div className="sectionHead"><div><div className="eyebrow">Updates</div><h2>Notifications</h2></div></div><div className="notification-list">{notices.length===0?<p className="muted">No notifications yet.</p>:notices.map(n=><button className={"notification "+(!n.read_at?"unread":"")} key={n.id} onClick={()=>void markRead(n)}><b>{n.title}</b><span>{n.body}</span><small className="muted">{date(n.created_at)} · {n.read_at?"Read":"Mark as read"}</small></button>)}</div></section>
+    <section className="section" id="notification-center"><div className="sectionHead"><div><div className="eyebrow">Updates</div><h2>Notification centre</h2></div></div><div className="notification-list">{notices.length===0?<p className="muted">No notifications yet.</p>:notices.map(n=><button className={"notification "+(!n.read_at?"unread":"")} key={n.id} onClick={()=>void markRead(n)}><b>{n.title}</b><span>{n.body}</span><small className="muted">{date(n.created_at)} · {n.read_at?"Read":"Mark as read"}</small></button>)}</div></section>
     <footer className="foot"><span>© {new Date().getFullYear()} ProjectHQ</span><span>Students remain the authors of their assessed work.</span></footer>
   </main>;
 }
