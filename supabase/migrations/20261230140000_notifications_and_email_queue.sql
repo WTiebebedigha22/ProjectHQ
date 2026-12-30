@@ -138,7 +138,7 @@ create trigger request_comments_notify_recipients after insert on public.request
 
 create or replace function public.notify_milestone_update()
 returns trigger language plpgsql security definer set search_path = ''
-as $
+as $$
 declare project_row record;
 begin
   if new.status is not distinct from old.status then return new; end if;
@@ -151,7 +151,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 revoke all on function public.notify_milestone_update() from public, anon, authenticated;
 drop trigger if exists request_milestones_notify_student on public.request_milestones;
 create trigger request_milestones_notify_student after update of status on public.request_milestones
