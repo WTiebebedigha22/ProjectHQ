@@ -43,7 +43,7 @@ export default function DashboardPage() {
   const [comments,setComments] = useState<Comment[]>([]);
   const [documents,setDocuments] = useState<DocumentRow[]>([]);
   const [notices,setNotices] = useState<Notice[]>([]);
-  const [alertsEnabled,setAlertsEnabled] = useState(true);\n  const [notificationMenuOpen,setNotificationMenuOpen] = useState(false);
+  const [alertsEnabled,setAlertsEnabled] = useState(true);\n  const [notificationMenuOpen,setNotificationMenuOpen] = useState(false);\n  const [announcementTitle,setAnnouncementTitle] = useState("");\n  const [announcementBody,setAnnouncementBody] = useState("");\n  const [announcementAudience,setAnnouncementAudience] = useState("all");
   const [staff,setStaff] = useState<{id:string;full_name:string;role:string}[]>([]);
   const [internalNote,setInternalNote] = useState(false);
   const [comment,setComment] = useState("");
@@ -206,7 +206,7 @@ export default function DashboardPage() {
     window.open(data.signedUrl,"_blank","noopener,noreferrer");
   }
 
-  async function toggleInAppAlerts(enabled:boolean) {\n    if(!user) return;\n    setAlertsEnabled(enabled);\n    const {error} = await db().from("notification_preferences").upsert({user_id:user.id,in_app_enabled:enabled,updated_at:new Date().toISOString()},{onConflict:"user_id"});\n    if(error) { setAlertsEnabled(!enabled); setError(error.message); }\n  }\n\n  async function markRead(notice:Notice) {
+  async function publishAnnouncement() {\n    if(!user || !admin || !announcementTitle.trim() || !announcementBody.trim()) return;\n    setBusy(true); setError(""); setMessage("");\n    try {\n      const {error} = await db().from("admin_announcements").insert({author_id:user.id,title:announcementTitle.trim(),body:announcementBody.trim(),audience:announcementAudience});\n      if(error) throw error;\n      setAnnouncementTitle(""); setAnnouncementBody("");\n      const {data,error:refreshError} = await db().from("notifications").select("id,title,body,read_at,created_at").order("created_at",{ascending:false}).limit(12);\n      if(refreshError) throw refreshError;\n      setNotices((data||[]) as Notice[]);\n      setMessage("Notice published. It has been added to recipients’ notification centres and email queues.");\n    } catch(e) { setError(e instanceof Error ? e.message : "Could not publish notice."); }\n    finally { setBusy(false); }\n  }\n\n  async function toggleInAppAlerts(enabled:boolean) {\n    if(!user) return;\n    setAlertsEnabled(enabled);\n    const {error} = await db().from("notification_preferences").upsert({user_id:user.id,in_app_enabled:enabled,updated_at:new Date().toISOString()},{onConflict:"user_id"});\n    if(error) { setAlertsEnabled(!enabled); setError(error.message); }\n  }\n\n  async function markRead(notice:Notice) {
     if(notice.read_at) return;
     const {error} = await db().from("notifications").update({read_at:new Date().toISOString()}).eq("id",notice.id);
     if(error) {setError(error.message);return;}
@@ -231,6 +231,7 @@ export default function DashboardPage() {
         <div className="workspace-stat"><span>Needs attention</span><b>{stats.attention}</b></div>
       </div>
     </section>
+    {admin && <section className="section"><div className="card"><div className="eyebrow">Admin communications</div><h2>Publish a student notice</h2><p className="muted">Notices are delivered to the selected audience through their notification centre and registered-account email queue.</p><div className="formgrid"><div className="field"><label>Notice title</label><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} maxLength={160} placeholder="e.g. Project submission update"/></div><div className="field"><label>Audience</label><select value={announcementAudience} onChange={e=>setAnnouncementAudience(e.target.value)}><option value="all">Everyone</option><option value="students">Students only</option><option value="admins">Admins and staff only</option></select></div><div className="field full"><label>Notice message</label><textarea value={announcementBody} onChange={e=>setAnnouncementBody(e.target.value)} maxLength={5000} placeholder="Write a clear update, deadline notice or important announcement…"/></div><div className="field full"><button className="btn" disabled={busy||!announcementTitle.trim()||!announcementBody.trim()} onClick={()=>void publishAnnouncement()}>Publish notice</button></div></div></div></section>}
     <div className="workspace-layout">
       <section className="card workspace-list">
         <div className="sectionHead"><div><h2>{admin ? "All submissions" : "My projects"}</h2><p className="muted">{visibleProjects.length} shown</p></div><select aria-label="Filter projects" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
