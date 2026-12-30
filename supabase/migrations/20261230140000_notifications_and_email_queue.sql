@@ -135,6 +135,28 @@ drop trigger if exists request_comments_notify_recipients on public.request_comm
 create trigger request_comments_notify_recipients after insert on public.request_comments
   for each row execute function public.notify_request_comment();
 
+
+create or replace function public.notify_milestone_update()
+returns trigger language plpgsql security definer set search_path = ''
+as $
+declare project_row record;
+begin
+  if new.status is not distinct from old.status then return new; end if;
+  select r.id, r.student_id, r.topic into project_row
+  from public.project_requests r where r.id = new.request_id;
+  if project_row.student_id is not null then
+    insert into public.notifications(user_id, request_id, title, body)
+    values (project_row.student_id, new.request_id, 'Project milestone updated',
+      'The milestone "' || new.title || '" for "' || project_row.topic || '" is now ' || replace(new.status, '_', ' ') || '.');
+  end if;
+  return new;
+end;
+$;
+revoke all on function public.notify_milestone_update() from public, anon, authenticated;
+drop trigger if exists request_milestones_notify_student on public.request_milestones;
+create trigger request_milestones_notify_student after update of status on public.request_milestones
+  for each row execute function public.notify_milestone_update();
+
 create or replace function public.notify_announcement_audience()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
