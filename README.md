@@ -13,7 +13,8 @@ https://projecthq-github.vercel.app
 - Institution, department, project type, topic, requested chapters, deadline and instructions.
 - Transparent quote estimates before submission.
 - Student request list and basic admin request/status workspace.
-- WhatsApp follow-up workflow for both ProjectHQ support contacts.
+- Main enquiries: WhatsApp 08080957174.
+- Guest project requests and submission follow-up: WhatsApp 09063999255.
 - Supabase Row Level Security and private document storage foundation.
 
 ## Academic integrity
@@ -66,4 +67,6 @@ The deployed MVP supports guest submissions, authentication, quote calculation, 
 
 The pilot institution is Wellspring University, with the data model designed to expand to other institutions.
 
-WhatsApp: 09063999255 · 08080957174
+Main enquiries: 08080957174
+
+Guest project requests: 09063999255
