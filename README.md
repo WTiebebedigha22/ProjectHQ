@@ -66,4 +66,4 @@ The deployed MVP supports guest submissions, authentication, quote calculation, 
 
 The pilot institution is Wellspring University, with the data model designed to expand to other institutions.
 
-WhatsApp: 09063999255 · 08080957174
+WhatsApp: 09063999255
