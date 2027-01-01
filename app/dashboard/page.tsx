@@ -60,6 +60,10 @@ export default function DashboardPage() {
   const [announcementBody,setAnnouncementBody] = useState("");
   const [announcementAudience,setAnnouncementAudience] = useState("all");
   const [staff,setStaff] = useState<{id:string;full_name:string;role:string}[]>([]);
+  const [milestoneTitle,setMilestoneTitle] = useState("");
+  const [milestoneDescription,setMilestoneDescription] = useState("");
+  const [milestoneDueDate,setMilestoneDueDate] = useState("");
+  const [editingMilestoneId,setEditingMilestoneId] = useState<string|null>(null);
   const [pendingInstitutions,setPendingInstitutions] = useState<PendingInstitution[]>([]);
   const [internalNote,setInternalNote] = useState(false);
   const [comment,setComment] = useState("");
@@ -172,6 +176,13 @@ export default function DashboardPage() {
     completed: projects.filter(p => p.status === "completed").length,
     attention: projects.filter(p => ["awaiting_student","revision"].includes(p.status)).length
   }),[projects]);
+  const staffWorkload = useMemo(() => staff.map(person => {
+    const assigned = projects.filter(project => project.assigned_to === person.id);
+    const active = assigned.filter(project => !["completed","cancelled"].includes(project.status));
+    const overdue = active.filter(project => project.deadline && new Date(project.deadline).getTime() < new Date().setHours(0,0,0,0));
+    return {...person,total:assigned.length,active:active.length,overdue:overdue.length};
+  }),[staff,projects]);
+  const unassignedProjects = projects.filter(project => !project.assigned_to && !["completed","cancelled"].includes(project.status)).length;
 
   async function reviewInstitution(institution:PendingInstitution,decision:"approved"|"rejected") {
     setBusy(true); setError(""); setMessage("");
@@ -241,6 +252,34 @@ export default function DashboardPage() {
       }
       setMessage("Milestone updated.");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not update milestone."); }
+    finally { setBusy(false); }
+  }
+
+  function beginMilestoneEdit(milestone:Milestone) {
+    setEditingMilestoneId(milestone.id);
+    setMilestoneTitle(milestone.title);
+    setMilestoneDescription(milestone.description || "");
+    setMilestoneDueDate(milestone.due_date || "");
+  }
+
+  function resetMilestoneForm() {
+    setEditingMilestoneId(null); setMilestoneTitle(""); setMilestoneDescription(""); setMilestoneDueDate("");
+  }
+
+  async function saveMilestone() {
+    if(!admin || !selected || !milestoneTitle.trim()) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const payload = {title:milestoneTitle.trim(),description:milestoneDescription.trim()||null,due_date:milestoneDueDate||null};
+      const query = editingMilestoneId
+        ? db().from("request_milestones").update(payload).eq("id",editingMilestoneId)
+        : db().from("request_milestones").insert({...payload,request_id:selected.id,sort_order:Math.max(0,...milestones.map(m=>m.sort_order))+1,status:"pending"});
+      const {error} = await query;
+      if(error) throw error;
+      await loadDetail(selected);
+      resetMilestoneForm();
+      setMessage(editingMilestoneId ? "Milestone details updated." : "Milestone added to the project plan.");
+    } catch(e) { setError(e instanceof Error ? e.message : "Could not save milestone."); }
     finally { setBusy(false); }
   }
 
@@ -335,6 +374,7 @@ export default function DashboardPage() {
         <div className="workspace-stat"><span>Needs attention</span><b>{stats.attention}</b></div>
       </div>
     </section>
+    {admin && <section className="section"><div className="card"><div className="sectionHead"><div><div className="eyebrow">Team capacity</div><h2>Staff workload</h2><p className="muted">Active assignments and overdue projects across the team.</p></div><span className="pill">{unassignedProjects} unassigned</span></div>{staffWorkload.length===0?<p className="muted">No staff members are available.</p>:<div className="staff-workload-grid">{staffWorkload.map(person=><article className="staff-workload-card" key={person.id}><div><b>{person.full_name || "Team member"}</b><small className="muted">{person.role}</small></div><div className="staff-workload-metrics"><span><b>{person.active}</b><small>Active</small></span><span><b>{person.total}</b><small>Total</small></span><span><b>{person.overdue}</b><small>Overdue</small></span></div></article>)}</div>}</div></section>}
     {admin && <section className="section"><div className="card"><div className="eyebrow">Institution moderation</div><h2>Pending institution requests</h2><p className="muted">New institution names entered by students remain hidden from the public picker until an administrator approves them.</p>{pendingInstitutions.length===0?<p className="muted">No institutions are waiting for review.</p>:<div className="document-list">{pendingInstitutions.map(institution=><article className="document-row" key={institution.id}><div><b>{institution.name}</b><small className="muted">Submitted {date(institution.created_at)}</small></div><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="btn" disabled={busy} onClick={()=>void reviewInstitution(institution,"approved")}>Approve</button><button className="btn ghost" disabled={busy} onClick={()=>void reviewInstitution(institution,"rejected")}>Reject</button></div></article>)}</div>}</div></section>}
     {admin && <section className="section"><div className="card"><div className="eyebrow">Shared administrator records</div><h2>Accountability log</h2><p className="muted">A shared, read-only history of project request ownership, acceptance and payment verification across all administrators.</p><div className="formgrid" style={{marginTop:16}}><div className="field"><label>Project request</label><select value={paymentRequestId} onChange={e=>setPaymentRequestId(e.target.value)}><option value="">Choose a request</option>{projects.map(p=><option key={p.id} value={p.id}>{p.request_code||p.id.slice(0,8)} · {p.topic}</option>)}</select></div><div className="field"><label>Payment reference</label><input value={paymentReference} onChange={e=>setPaymentReference(e.target.value)} maxLength={180} placeholder="Bank transfer / receipt reference"/></div><div className="field"><label>Amount (NGN)</label><input type="number" min="1" step="0.01" value={paymentAmount} onChange={e=>setPaymentAmount(e.target.value)} placeholder="e.g. 50000"/></div><div className="field"><label>Verification outcome</label><select value={paymentOutcome} onChange={e=>setPaymentOutcome(e.target.value)}><option value="verified">Verified</option><option value="rejected">Rejected</option></select></div><div className="field full"><label>Verification notes (optional)</label><textarea value={paymentNotes} onChange={e=>setPaymentNotes(e.target.value)} maxLength={1500} placeholder="Add a short reason or reconciliation note."/></div><div className="field full"><button className="btn" disabled={busy||!paymentRequestId||!paymentReference.trim()||!paymentAmount||Number(paymentAmount)<=0} onClick={()=>void recordPaymentVerification()}>Record payment verification</button><small className="muted">Records the signed-in administrator and timestamp. Entries cannot be edited or deleted.</small></div></div><div className="divider" style={{margin:"22px 0"}}/><h3>Shared activity history</h3>{accountabilityRows.length===0?<p className="muted">No administrator activity has been recorded yet. New request assignments, acceptances, status changes and payment verification decisions will appear here.</p>:<div className="document-list">{accountabilityRows.map(row=><article className="document-row" key={row.id}><div><b>{row.event_type==="request_accepted"?"Request accepted":row.event_type==="request_assigned"?"Request assigned":row.event_type==="request_unassigned"?"Request unassigned":row.event_type==="request_status_changed"?"Request status changed":row.event_type==="payment_verified"?"Payment verified":row.event_type==="payment_rejected"?"Payment rejected":row.event_type.replaceAll("_"," ")}</b><small className="muted">{row.request_label} · By {row.actor_name}</small><small className="muted">{new Date(row.created_at).toLocaleString("en-NG")}</small>{row.details?.payment_reference&&<small className="muted">Ref: {row.details.payment_reference} · {money(Number(row.details.amount||0))}</small>}{row.details?.previous_assignee!==undefined&&<small className="muted">Assignment: {row.details.previous_assignee||"Unassigned"} → {row.details.new_assignee||"Unassigned"}</small>}{row.details?.previous_status&&<small className="muted">Status: {row.details.previous_status} → {row.details.new_status}</small>}{row.details?.notes&&<small className="muted">Note: {row.details.notes}</small>}</div></article>)}</div>}</div></section>}
     {admin && <section className="section"><div className="card"><div className="eyebrow">Admin communications</div><h2>Publish a student notice</h2><p className="muted">Notices are delivered to the selected audience through their notification centre and registered-account email queue.</p><div className="formgrid"><div className="field"><label>Notice title</label><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} maxLength={160} placeholder="e.g. Project submission update"/></div><div className="field"><label>Audience</label><select value={announcementAudience} onChange={e=>setAnnouncementAudience(e.target.value)}><option value="all">Everyone</option><option value="students">Students only</option><option value="admins">Admins and staff only</option></select></div><div className="field full"><label>Notice message</label><textarea value={announcementBody} onChange={e=>setAnnouncementBody(e.target.value)} maxLength={5000} placeholder="Write a clear update, deadline notice or important announcement…"/></div><div className="field full"><button className="btn" disabled={busy||!announcementTitle.trim()||!announcementBody.trim()} onClick={()=>void publishAnnouncement()}>Publish notice</button></div></div></div></section>}
@@ -374,7 +414,8 @@ export default function DashboardPage() {
           </div>
           <div className="card">
             <div className="sectionHead"><div><h2>Milestones</h2><p className="muted">A clear path through the work.</p></div><span className="pill">{milestones.filter(m=>["approved","completed"].includes(m.status)).length}/{milestones.length} done</span></div>
-            {milestones.length===0?<p className="muted">Milestones will appear when the project plan is created.</p>:<div className="milestone-list">{milestones.map(m=><div className="milestone" key={m.id}><div className="milestone-marker">{["approved","completed"].includes(m.status)?"✓":m.sort_order}</div><div className="milestone-copy"><b>{m.title}</b><p className="muted">{m.description}</p>{m.due_date&&<small className="muted">Due {date(m.due_date)}</small>}</div>{admin?<select disabled={busy} aria-label={"Status for "+m.title} value={m.status} onChange={e=>void changeMilestone(m,e.target.value)}>{Object.entries(milestoneStatuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>:<span className="pill">{milestoneStatuses[m.status]||m.status}</span>}</div>)}</div>}
+            {admin && <div className="milestone-editor"><b>{editingMilestoneId ? "Edit milestone" : "Add a milestone"}</b><div className="formgrid"><div className="field"><label>Milestone title</label><input value={milestoneTitle} onChange={e=>setMilestoneTitle(e.target.value)} maxLength={140} placeholder="e.g. Research proposal review"/></div><div className="field"><label>Due date</label><input type="date" value={milestoneDueDate} onChange={e=>setMilestoneDueDate(e.target.value)}/></div><div className="field full"><label>Description (optional)</label><textarea value={milestoneDescription} onChange={e=>setMilestoneDescription(e.target.value)} maxLength={1200} placeholder="Describe the expected outcome or hand-off."/></div><div className="field full"><div className="milestone-editor-actions"><button className="btn" disabled={busy||!milestoneTitle.trim()} onClick={()=>void saveMilestone()}>{editingMilestoneId?"Save changes":"Add milestone"}</button>{editingMilestoneId&&<button className="btn ghost" disabled={busy} onClick={resetMilestoneForm}>Cancel edit</button>}</div></div></div></div>}
+            {milestones.length===0?<p className="muted">Milestones will appear when the project plan is created.</p>:<div className="milestone-list">{milestones.map(m=><div className="milestone" key={m.id}><div className="milestone-marker">{["approved","completed"].includes(m.status)?"✓":m.sort_order}</div><div className="milestone-copy"><b>{m.title}</b><p className="muted">{m.description}</p>{m.due_date&&<small className="muted">Due {date(m.due_date)}</small>}</div>{admin?<div className="milestone-controls"><select disabled={busy} aria-label={"Status for "+m.title} value={m.status} onChange={e=>void changeMilestone(m,e.target.value)}>{Object.entries(milestoneStatuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><button className="btn ghost" disabled={busy} onClick={()=>beginMilestoneEdit(m)}>Edit</button></div>:<span className="pill">{milestoneStatuses[m.status]||m.status}</span>}</div>)}</div>}
           </div>
           <div className="card">
             <div className="sectionHead"><div><h2>Files and deliverables</h2><p className="muted">Private project documents · 20 MB maximum per file</p></div><label className={"btn "+(busy?"disabled":"")}>Upload file<input type="file" hidden disabled={busy} accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.txt" onChange={e=>{void uploadDocument(e.target.files?.[0]);e.currentTarget.value="";}}/></label></div>
