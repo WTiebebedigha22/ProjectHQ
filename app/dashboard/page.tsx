@@ -7,7 +7,9 @@ import { createClient, type SupabaseClient, type User } from "@supabase/supabase
 type Project = {
   id: string; request_code: string; topic: string; request_type: string; status: string;
   progress: number; quoted_amount: number; created_at: string; deadline: string | null;
-  guest_name: string | null; guest_phone: string | null; student_id: string | null; assigned_to: string | null;
+  guest_name: string | null; guest_phone: string | null; guest_email: string | null; student_id: string | null; assigned_to: string | null;
+  institution_id: string | null; department_name: string | null; support_scope: string | null; chapters: string[] | null;
+  implementation_required: boolean; powerpoint_required: boolean; formatting_review_required: boolean; instructions: string | null;
 };
 type Milestone = { id: string; title: string; description: string | null; sort_order: number; status: string; due_date: string | null };
 type Comment = { id: string; author_id: string; body: string; is_internal: boolean; created_at: string };
@@ -41,6 +43,7 @@ export default function DashboardPage() {
   const [role,setRole] = useState("student");
   const [projects,setProjects] = useState<Project[]>([]);
   const [selected,setSelected] = useState<Project|null>(null);
+  const [selectedInstitutionName,setSelectedInstitutionName] = useState("");
   const [milestones,setMilestones] = useState<Milestone[]>([]);
   const [comments,setComments] = useState<Comment[]>([]);
   const [documents,setDocuments] = useState<DocumentRow[]>([]);
@@ -61,6 +64,7 @@ export default function DashboardPage() {
   const [internalNote,setInternalNote] = useState(false);
   const [comment,setComment] = useState("");
   const [filter,setFilter] = useState("all");
+  const [searchQuery,setSearchQuery] = useState("");
   const [loading,setLoading] = useState(true);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -98,16 +102,18 @@ export default function DashboardPage() {
     setSelected(project);
     setError("");
     const c = db();
-    const [m,cm,d] = await Promise.all([
+    const [m,cm,d,institution] = await Promise.all([
       c.from("request_milestones").select("id,title,description,sort_order,status,due_date").eq("request_id",project.id).order("sort_order"),
       c.from("request_comments").select("id,author_id,body,is_internal,created_at").eq("request_id",project.id).order("created_at"),
-      c.from("request_files").select("id,file_name,storage_path,file_size,is_student_visible,created_at").eq("request_id",project.id).order("created_at",{ascending:false})
+      c.from("request_files").select("id,file_name,storage_path,file_size,is_student_visible,created_at").eq("request_id",project.id).order("created_at",{ascending:false}),
+      project.institution_id ? c.from("institutions").select("name").eq("id",project.institution_id).maybeSingle() : Promise.resolve({data:null,error:null} as any)
     ]);
-    const failure = m.error || cm.error || d.error;
+    const failure = m.error || cm.error || d.error || institution.error;
     if (failure) { setError(failure.message); return; }
     setMilestones((m.data || []) as Milestone[]);
     setComments((cm.data || []) as Comment[]);
     setDocuments((d.data || []) as DocumentRow[]);
+    setSelectedInstitutionName(institution.data?.name || "");
   },[]);
 
   useEffect(() => {
@@ -149,7 +155,17 @@ export default function DashboardPage() {
     return () => { active = false; };
   },[loadProjects,loadAccountability]);
 
-  const visibleProjects = useMemo(() => filter === "all" ? projects : projects.filter(p => p.status === filter),[projects,filter]);
+  const visibleProjects = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    return projects.filter(project => {
+      const matchesStatus = filter === "all" || project.status === filter;
+      const matchesQuery = !query || [
+        project.topic, project.request_code, project.request_type,
+        project.guest_name, project.guest_phone
+      ].some(value => String(value || "").toLocaleLowerCase().includes(query));
+      return matchesStatus && matchesQuery;
+    });
+  },[projects,filter,searchQuery]);
   const stats = useMemo(() => ({
     total: projects.length,
     active: projects.filter(p => !["completed","cancelled"].includes(p.status)).length,
@@ -324,7 +340,7 @@ export default function DashboardPage() {
     {admin && <section className="section"><div className="card"><div className="eyebrow">Admin communications</div><h2>Publish a student notice</h2><p className="muted">Notices are delivered to the selected audience through their notification centre and registered-account email queue.</p><div className="formgrid"><div className="field"><label>Notice title</label><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} maxLength={160} placeholder="e.g. Project submission update"/></div><div className="field"><label>Audience</label><select value={announcementAudience} onChange={e=>setAnnouncementAudience(e.target.value)}><option value="all">Everyone</option><option value="students">Students only</option><option value="admins">Admins and staff only</option></select></div><div className="field full"><label>Notice message</label><textarea value={announcementBody} onChange={e=>setAnnouncementBody(e.target.value)} maxLength={5000} placeholder="Write a clear update, deadline notice or important announcement…"/></div><div className="field full"><button className="btn" disabled={busy||!announcementTitle.trim()||!announcementBody.trim()} onClick={()=>void publishAnnouncement()}>Publish notice</button></div></div></div></section>}
     <div className="workspace-layout">
       <section className="card workspace-list">
-        <div className="sectionHead"><div><h2>{admin ? "All submissions" : "My projects"}</h2><p className="muted">{visibleProjects.length} shown</p></div><select aria-label="Filter projects" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+        <div className="sectionHead"><div><h2>{admin ? "All submissions" : "My projects"}</h2><p className="muted">{visibleProjects.length} shown</p></div><div className="project-list-controls"><input aria-label="Search projects" type="search" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} placeholder={admin ? "Search topic, reference, name or phone" : "Search topic or reference"} /><select aria-label="Filter projects" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div></div>
         {visibleProjects.length === 0 ? <div className="empty-state"><b>No projects found</b><p className="muted">When you submit a request, it will appear here.</p><Link href="/" className="btn">Submit a request</Link></div> : visibleProjects.map(project=><button key={project.id} className={"project-list-item "+(selected?.id===project.id?"selected":"")} onClick={()=>void loadDetail(project)}>
           <div className="project-list-top"><b>{project.topic}</b><span className="pill">{statuses[project.status] || project.status}</span></div>
           <p className="muted">{project.request_code || project.id.slice(0,8)} · {project.request_type} · {date(project.created_at)}</p>
@@ -340,6 +356,17 @@ export default function DashboardPage() {
             <div className="detail-meta"><span>{selected.request_type}</span><span>Submitted {date(selected.created_at)}</span>{selected.deadline&&<span>Due {date(selected.deadline)}</span>}</div>
             <div className="progress"><span style={{width:Math.max(0,Math.min(100,selected.progress||0))+"%"}}/></div>
             <div className="project-list-bottom"><small>{selected.progress||0}% complete</small><b>{money(selected.quoted_amount)}</b></div>
+            <div className="project-brief-grid">
+              <div><small>Institution</small><b>{selectedInstitutionName || "Not specified"}</b></div>
+              <div><small>Department</small><b>{selected.department_name || "Not specified"}</b></div>
+              <div><small>Support requested</small><b>{selected.support_scope === "chapter" ? "Chapter-based support" : selected.support_scope || "Not specified"}</b></div>
+              <div><small>Chapters</small><b>{selected.chapters?.length ? selected.chapters.join(", ") : "Not specified"}</b></div>
+              <div><small>Implementation</small><b>{selected.implementation_required ? "Required" : "Not requested"}</b></div>
+              <div><small>PowerPoint</small><b>{selected.powerpoint_required ? "Required" : "Not requested"}</b></div>
+              <div><small>Formatting review</small><b>{selected.formatting_review_required ? "Required" : "Not requested"}</b></div>
+            </div>
+            {selected.instructions?.trim() && <div className="project-instructions"><b>Client instructions</b><p>{selected.instructions}</p></div>}
+            {admin && (selected.guest_name || selected.guest_phone || selected.guest_email) && <div className="requester-contact"><div><small>Guest client</small><b>{selected.guest_name || "Name not provided"}</b></div><div>{selected.guest_phone && <a href={"https://wa.me/"+selected.guest_phone.replace(/[^0-9]/g,"")} target="_blank" rel="noreferrer">WhatsApp: {selected.guest_phone}</a>}{selected.guest_email && <a href={"mailto:"+selected.guest_email}>Email: {selected.guest_email}</a>}</div></div>}
             {admin && <div className="formgrid" style={{marginTop:18}}>
               <div className="field"><label>Project status</label><select disabled={busy} value={selected.status} onChange={e=>void changeStatus(selected,e.target.value)}>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
               <div className="field"><label>Assigned staff member</label><select disabled={busy} value={selected.assigned_to || ""} onChange={e=>void assignProject(selected,e.target.value)}><option value="">Unassigned</option>{staff.map(person=><option key={person.id} value={person.id}>{person.full_name || person.id.slice(0,8)} · {person.role}</option>)}</select></div>
