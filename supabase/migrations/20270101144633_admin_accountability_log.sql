@@ -62,9 +62,6 @@ create trigger project_requests_admin_accountability
   after update of assigned_to, status on public.project_requests
   for each row execute function public.log_admin_request_accountability();
 
--- This is the first payment-verification ledger in ProjectHQ. It records the
--- administrator's explicit verification decision and does not assume an
--- external payment gateway is already integrated.
 create table if not exists public.payment_verifications (
   id uuid primary key default gen_random_uuid(),
   request_id uuid not null references public.project_requests(id) on delete restrict,

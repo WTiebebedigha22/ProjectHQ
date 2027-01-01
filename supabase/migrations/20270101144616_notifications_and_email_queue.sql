@@ -135,7 +135,6 @@ drop trigger if exists request_comments_notify_recipients on public.request_comm
 create trigger request_comments_notify_recipients after insert on public.request_comments
   for each row execute function public.notify_request_comment();
 
-
 create or replace function public.notify_milestone_update()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
