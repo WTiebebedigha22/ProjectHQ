@@ -13,7 +13,8 @@ type Milestone = { id: string; title: string; description: string | null; sort_o
 type Comment = { id: string; author_id: string; body: string; is_internal: boolean; created_at: string };
 type DocumentRow = { id: string; file_name: string; storage_path: string; file_size: number | null; is_student_visible: boolean; created_at: string };
 type Notice = { id: string; title: string; body: string; read_at: string | null; created_at: string };
-type AccountabilityRow = { id:string; request_id:string|null; actor_id:string|null; event_type:string; details:Record<string,any>; created_at:string; actor_name:string; request_label:string };\ntype PendingInstitution = { id:string; name:string; created_at:string };
+type AccountabilityRow = { id:string; request_id:string|null; actor_id:string|null; event_type:string; details:Record<string,any>; created_at:string; actor_name:string; request_label:string };
+type PendingInstitution = { id:string; name:string; created_at:string };
 
 const statuses: Record<string,string> = {
   submitted: "Submitted", reviewed: "Reviewed", in_progress: "In progress",
@@ -55,7 +56,8 @@ export default function DashboardPage() {
   const [announcementTitle,setAnnouncementTitle] = useState("");
   const [announcementBody,setAnnouncementBody] = useState("");
   const [announcementAudience,setAnnouncementAudience] = useState("all");
-  const [staff,setStaff] = useState<{id:string;full_name:string;role:string}[]>([]);\n  const [pendingInstitutions,setPendingInstitutions] = useState<PendingInstitution[]>([]);
+  const [staff,setStaff] = useState<{id:string;full_name:string;role:string}[]>([]);
+  const [pendingInstitutions,setPendingInstitutions] = useState<PendingInstitution[]>([]);
   const [internalNote,setInternalNote] = useState(false);
   const [comment,setComment] = useState("");
   const [filter,setFilter] = useState("all");
