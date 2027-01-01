@@ -114,6 +114,11 @@ create index if not exists guest_request_attempts_email_created_idx
 alter table public.guest_request_attempts enable row level security;
 revoke all on public.guest_request_attempts from public, anon, authenticated;
 
+drop function if exists public.submit_guest_project_request(
+  text,text,text,uuid,uuid,text,text,text,text,integer[],
+  boolean,boolean,boolean,date,text,integer
+);
+
 create or replace function public.submit_guest_project_request(
   p_guest_name text,
   p_guest_phone text,
