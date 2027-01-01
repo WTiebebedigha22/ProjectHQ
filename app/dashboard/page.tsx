@@ -61,6 +61,7 @@ export default function DashboardPage() {
   const [internalNote,setInternalNote] = useState(false);
   const [comment,setComment] = useState("");
   const [filter,setFilter] = useState("all");
+  const [searchQuery,setSearchQuery] = useState("");
   const [loading,setLoading] = useState(true);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -149,7 +150,17 @@ export default function DashboardPage() {
     return () => { active = false; };
   },[loadProjects,loadAccountability]);
 
-  const visibleProjects = useMemo(() => filter === "all" ? projects : projects.filter(p => p.status === filter),[projects,filter]);
+  const visibleProjects = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    return projects.filter(project => {
+      const matchesStatus = filter === "all" || project.status === filter;
+      const matchesQuery = !query || [
+        project.topic, project.request_code, project.request_type,
+        project.guest_name, project.guest_phone
+      ].some(value => String(value || "").toLocaleLowerCase().includes(query));
+      return matchesStatus && matchesQuery;
+    });
+  },[projects,filter,searchQuery]);
   const stats = useMemo(() => ({
     total: projects.length,
     active: projects.filter(p => !["completed","cancelled"].includes(p.status)).length,
@@ -324,7 +335,7 @@ export default function DashboardPage() {
     {admin && <section className="section"><div className="card"><div className="eyebrow">Admin communications</div><h2>Publish a student notice</h2><p className="muted">Notices are delivered to the selected audience through their notification centre and registered-account email queue.</p><div className="formgrid"><div className="field"><label>Notice title</label><input value={announcementTitle} onChange={e=>setAnnouncementTitle(e.target.value)} maxLength={160} placeholder="e.g. Project submission update"/></div><div className="field"><label>Audience</label><select value={announcementAudience} onChange={e=>setAnnouncementAudience(e.target.value)}><option value="all">Everyone</option><option value="students">Students only</option><option value="admins">Admins and staff only</option></select></div><div className="field full"><label>Notice message</label><textarea value={announcementBody} onChange={e=>setAnnouncementBody(e.target.value)} maxLength={5000} placeholder="Write a clear update, deadline notice or important announcement…"/></div><div className="field full"><button className="btn" disabled={busy||!announcementTitle.trim()||!announcementBody.trim()} onClick={()=>void publishAnnouncement()}>Publish notice</button></div></div></div></section>}
     <div className="workspace-layout">
       <section className="card workspace-list">
-        <div className="sectionHead"><div><h2>{admin ? "All submissions" : "My projects"}</h2><p className="muted">{visibleProjects.length} shown</p></div><select aria-label="Filter projects" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+        <div className="sectionHead"><div><h2>{admin ? "All submissions" : "My projects"}</h2><p className="muted">{visibleProjects.length} shown</p></div><div className="project-list-controls"><input aria-label="Search projects" type="search" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} placeholder={admin ? "Search topic, reference, name or phone" : "Search topic or reference"} /><select aria-label="Filter projects" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div></div>
         {visibleProjects.length === 0 ? <div className="empty-state"><b>No projects found</b><p className="muted">When you submit a request, it will appear here.</p><Link href="/" className="btn">Submit a request</Link></div> : visibleProjects.map(project=><button key={project.id} className={"project-list-item "+(selected?.id===project.id?"selected":"")} onClick={()=>void loadDetail(project)}>
           <div className="project-list-top"><b>{project.topic}</b><span className="pill">{statuses[project.status] || project.status}</span></div>
           <p className="muted">{project.request_code || project.id.slice(0,8)} · {project.request_type} · {date(project.created_at)}</p>
