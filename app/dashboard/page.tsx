@@ -285,6 +285,38 @@ export default function DashboardPage() {
     finally { setBusy(false); }
   }
 
+  async function moveMilestone(milestone:Milestone,direction:"up"|"down") {
+    if(!admin || !selected || busy) return;
+    const ordered = [...milestones].sort((a,b)=>a.sort_order-b.sort_order);
+    const index = ordered.findIndex(item=>item.id===milestone.id);
+    const neighbor = ordered[index + (direction==="up" ? -1 : 1)];
+    if(index<0 || !neighbor) return;
+    setBusy(true); setError(""); setMessage("");
+    const c = db();
+    const temporaryOrder = Math.max(0,...ordered.map(item=>item.sort_order))+1;
+    try {
+      const {error:firstError} = await c.from("request_milestones").update({sort_order:temporaryOrder}).eq("id",milestone.id);
+      if(firstError) throw firstError;
+      const {error:secondError} = await c.from("request_milestones").update({sort_order:milestone.sort_order}).eq("id",neighbor.id);
+      if(secondError) {
+        await c.from("request_milestones").update({sort_order:milestone.sort_order}).eq("id",milestone.id);
+        throw secondError;
+      }
+      const {error:thirdError} = await c.from("request_milestones").update({sort_order:neighbor.sort_order}).eq("id",milestone.id);
+      if(thirdError) {
+        await c.from("request_milestones").update({sort_order:neighbor.sort_order}).eq("id",neighbor.id);
+        await c.from("request_milestones").update({sort_order:milestone.sort_order}).eq("id",milestone.id);
+        throw thirdError;
+      }
+      await loadDetail(selected);
+      setMessage("Milestone order updated.");
+    } catch(e) {
+      setError(e instanceof Error ? e.message : "Could not reorder milestones.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function sendComment() {
     if(!selected || !comment.trim()) return;
     setBusy(true); setError(""); setMessage("");
@@ -417,7 +449,7 @@ export default function DashboardPage() {
           <div className="card">
             <div className="sectionHead"><div><h2>Milestones</h2><p className="muted">A clear path through the work.</p></div><span className="pill">{milestones.filter(m=>["approved","completed"].includes(m.status)).length}/{milestones.length} done</span></div>
             {admin && <div className="milestone-editor"><b>{editingMilestoneId ? "Edit milestone" : "Add a milestone"}</b><div className="formgrid"><div className="field"><label>Milestone title</label><input value={milestoneTitle} onChange={e=>setMilestoneTitle(e.target.value)} maxLength={140} placeholder="e.g. Research proposal review"/></div><div className="field"><label>Due date</label><input type="date" value={milestoneDueDate} onChange={e=>setMilestoneDueDate(e.target.value)}/></div><div className="field full"><label>Description (optional)</label><textarea value={milestoneDescription} onChange={e=>setMilestoneDescription(e.target.value)} maxLength={1200} placeholder="Describe the expected outcome or hand-off."/></div><div className="field full"><div className="milestone-editor-actions"><button className="btn" disabled={busy||!milestoneTitle.trim()} onClick={()=>void saveMilestone()}>{editingMilestoneId?"Save changes":"Add milestone"}</button>{editingMilestoneId&&<button className="btn ghost" disabled={busy} onClick={resetMilestoneForm}>Cancel edit</button>}</div></div></div></div>}
-            {milestones.length===0?<p className="muted">Milestones will appear when the project plan is created.</p>:<div className="milestone-list">{milestones.map(m=><div className="milestone" key={m.id}><div className="milestone-marker">{["approved","completed"].includes(m.status)?"✓":m.sort_order}</div><div className="milestone-copy"><b>{m.title}</b><p className="muted">{m.description}</p>{m.due_date&&<small className="muted">Due {date(m.due_date)}</small>}</div>{admin?<div className="milestone-controls"><select disabled={busy} aria-label={"Status for "+m.title} value={m.status} onChange={e=>void changeMilestone(m,e.target.value)}>{Object.entries(milestoneStatuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><button className="btn ghost" disabled={busy} onClick={()=>beginMilestoneEdit(m)}>Edit</button></div>:<span className="pill">{milestoneStatuses[m.status]||m.status}</span>}</div>)}</div>}
+            {milestones.length===0?<p className="muted">Milestones will appear when the project plan is created.</p>:<div className="milestone-list">{milestones.map((m,index)=><div className="milestone" key={m.id}><div className="milestone-marker">{["approved","completed"].includes(m.status)?"✓":index+1}</div><div className="milestone-copy"><b>{m.title}</b><p className="muted">{m.description}</p>{m.due_date&&<small className="muted">Due {date(m.due_date)}</small>}</div>{admin?<div className="milestone-controls"><div className="milestone-reorder"><button type="button" className="btn ghost" aria-label={"Move "+m.title+" up"} title="Move up" disabled={busy||index===0} onClick={()=>void moveMilestone(m,"up")}>↑</button><button type="button" className="btn ghost" aria-label={"Move "+m.title+" down"} title="Move down" disabled={busy||index===milestones.length-1} onClick={()=>void moveMilestone(m,"down")}>↓</button></div><select disabled={busy} aria-label={"Status for "+m.title} value={m.status} onChange={e=>void changeMilestone(m,e.target.value)}>{Object.entries(milestoneStatuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><button className="btn ghost" disabled={busy} onClick={()=>beginMilestoneEdit(m)}>Edit</button></div>:<span className="pill">{milestoneStatuses[m.status]||m.status}</span>}</div>)}</div>}
           </div>
           <div className="card">
             <div className="sectionHead"><div><h2>Files and deliverables</h2><p className="muted">Private project documents · 20 MB maximum per file</p></div><label className={"btn "+(busy?"disabled":"")}>Upload file<input type="file" hidden disabled={busy} accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.txt" onChange={e=>{void uploadDocument(e.target.files?.[0]);e.currentTarget.value="";}}/></label></div>

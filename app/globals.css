@@ -20,3 +20,5 @@
 @media(max-width:560px){.staff-workload-grid{grid-template-columns:1fr}.milestone-controls{grid-column:2;justify-content:flex-start}.milestone-controls select{max-width:135px}}
 
 .staff-workload-card{width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer;transition:border-color .18s ease,box-shadow .18s ease}.staff-workload-card:hover,.staff-workload-card.active{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 14%,transparent)}.workload-unassigned{border:1px solid var(--line);cursor:pointer}.workload-unassigned.active{border-color:var(--accent);background:var(--surface)}.workload-filter-note{margin:10px 0 0;font-size:12px}.inline-clear{border:0;background:none;color:var(--accent);font:inherit;font-weight:700;cursor:pointer;padding:0}
+
+.milestone-reorder{display:flex;gap:5px}.milestone-reorder .btn{min-width:34px;padding:7px 9px;font-size:15px;line-height:1}.milestone-reorder .btn:disabled{opacity:.35;cursor:not-allowed}
