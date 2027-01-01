@@ -88,7 +88,9 @@ begin
   insert into public.institutions(name, slug, is_active, review_status)
   values (cleaned_name, institution_slug, false, 'pending')
   on conflict (slug) do update
-    set name = excluded.name
+    set name = excluded.name,
+        is_active = false,
+        review_status = 'pending'
   returning id into resolved_id;
 
   return resolved_id;
@@ -261,3 +263,43 @@ grant execute on function public.submit_guest_project_request(
   text,text,text,uuid,uuid,text,text,text,text,integer[],
   boolean,boolean,boolean,date,text,integer,text
 ) to anon, authenticated;
+
+
+-- Enforce pricing for authenticated and guest submissions at the database boundary.
+create or replace function public.validate_project_request_quote()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+declare
+  v_chapter_count integer := coalesce(array_length(new.chapters, 1), 0);
+  v_expected integer;
+begin
+  if new.support_scope not in ('chapter','full_project') then
+    raise exception 'Invalid support scope.';
+  end if;
+  if new.support_scope = 'chapter' then
+    if v_chapter_count < 1 or v_chapter_count > 5
+       or exists (select 1 from unnest(coalesce(new.chapters, '{}'::integer[])) c where c < 1 or c > 5)
+       or v_chapter_count <> (select count(distinct c) from unnest(coalesce(new.chapters, '{}'::integer[])) c) then
+      raise exception 'Select between one and five unique chapters.';
+    end if;
+  end if;
+  v_expected :=
+    (case when new.support_scope = 'full_project' then 125000 else v_chapter_count * 25000 end)
+    + case when coalesce(new.implementation_required,false) then 50000 else 0 end
+    + case when coalesce(new.powerpoint_required,false) then 15000 else 0 end
+    + case when coalesce(new.formatting_review_required,false) then 8000 else 0 end;
+  if new.quoted_amount is distinct from v_expected then
+    raise exception 'The quote does not match the current ProjectHQ pricing.';
+  end if;
+  return new;
+end;
+$function$;
+revoke all on function public.validate_project_request_quote() from public, anon, authenticated;
+drop trigger if exists project_requests_validate_quote on public.project_requests;
+create trigger project_requests_validate_quote
+before insert or update of support_scope, chapters, implementation_required,
+  powerpoint_required, formatting_review_required, quoted_amount
+on public.project_requests
+for each row execute function public.validate_project_request_quote();
