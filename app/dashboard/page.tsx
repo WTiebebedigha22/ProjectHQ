@@ -133,6 +133,9 @@ export default function DashboardPage() {
           const {data:team,error:teamError} = await c.from("profiles").select("id,full_name,role").in("role",["admin","staff"]).order("full_name");
           if (teamError) throw teamError;
           setStaff((team || []) as {id:string;full_name:string;role:string}[]);
+          const {data:pending,error:pendingError} = await c.from("institutions").select("id,name,created_at").eq("review_status","pending").order("created_at",{ascending:true});
+          if (pendingError) throw pendingError;
+          setPendingInstitutions((pending || []) as PendingInstitution[]);
           await loadAccountability();
         }
         setNotices((notificationData || []) as Notice[]);
